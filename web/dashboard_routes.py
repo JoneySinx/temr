@@ -211,17 +211,20 @@ function cardHtml(f,nested,readOnly){
         return renderMediaFile(preview,pMode,{nested:true,play:"sgWatch(this.closest('.file-card').dataset.fid)"});
     }
     FILE_DATA[f.file_id]=f;
-    var actions='';
+    var actions='', actionRows=null;
     if(isAdminView){
         var bEdit=`<button class="btn-edit" onclick="event.stopPropagation();dashboardFileAction(this,'edit')">&#9999; Edit</button>`;
         var bMerge=`<button class="btn-edit action-merge" onclick="event.stopPropagation();dashboardFileAction(this,'merge')">&#128256; Merge</button>`;
         var bDel=`<button class="btn-del" onclick="event.stopPropagation();dashboardFileAction(this,'delete')">&#128465; Delete</button>`;
         var bGroup=pMode==='none'?`<button class="btn-edit action-group" onclick="event.stopPropagation();dashboardFileAction(this,'group')">&#128279; Group</button>`:'';
         var bRemove=f.gid?`<button class="btn-edit action-remove" onclick="event.stopPropagation();dashboardFileAction(this,'remove')">&#10006; Remove</button>`:'';
-        if(f.gid||f.group_num)actions=bEdit+bDel+bGroup+bRemove+'<!--row-->__SG__'+bMerge;
+        if(pMode!=='none' && (f.gid||f.group_num)){
+            var topRow=bEdit+bDel+bMerge;
+            actionRows=nested?[topRow,bRemove]:[topRow+bRemove,''];
+        }else if(f.gid||f.group_num)actions=bEdit+bDel+bGroup+bRemove+'<!--row-->__SG__'+bMerge;
         else actions=bEdit+bMerge+bDel+bGroup;
     }
-    return renderMediaFile(f,pMode,{nested:nested,selected:!!SEL[f.file_id],admin:isAdminView,actions:actions,play:"playDashboardFile(this.closest('.file-card').dataset.fid,this.closest('.file-card'))"});
+    return renderMediaFile(f,pMode,{nested:nested,selected:!!SEL[f.file_id],admin:isAdminView,actions:actions,actionRows:actionRows,play:"playDashboardFile(this.closest('.file-card').dataset.fid,this.closest('.file-card'))"});
 }
 
 var GROUP_DATA={},FILE_DATA={},SEL={},selMode=false;
