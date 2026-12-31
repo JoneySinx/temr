@@ -53,12 +53,11 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--txt);min-
 .rg.mn .pb{display:none}
 
 
-.fc{background:var(--card);border-radius:8px;overflow:hidden;border:1px solid var(--br);cursor:pointer;transition:border-color .2s}
-.fc:active{border-color:rgba(var(--accent-rgb),.5);transform:scale(.96);transition:transform .1s}
+.fc{background:var(--card);border-radius:8px;overflow:hidden;border:1px solid var(--br);cursor:pointer}
+.fc:active{border-color:rgba(var(--accent-rgb),.5)}
 
 @media(hover:hover){
-  .fc{transition:border-color .2s,transform .2s}
-  .fc:hover{border-color:rgba(var(--accent-rgb),.55);transform:translateY(-3px)}
+  .fc:hover{border-color:rgba(var(--accent-rgb),.55)}
   .fc:hover .fn{color:var(--ac)}
 }
 

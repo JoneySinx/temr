@@ -19,8 +19,8 @@ def playlist_page_body(default_mode='tg'):
 .pl-grid{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:12px;margin-top:16px}
 .pl-list{display:contents}.pl-list-empty{grid-column:1/-1;margin:0;padding:20px 4px;color:var(--muted);font-size:13px;line-height:1.5}
 .pl-entry{min-width:0}.pl-entry.active{display:none}.pl-page .card-enter:focus-within{opacity:1}
-.pl-choice{display:block;width:100%;padding:0;overflow:hidden;text-align:left;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);font:inherit;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,.16);transition:border-color .18s,transform .18s}
-.pl-choice:hover{border-color:var(--accent);transform:translateY(-3px)}.pl-choice:disabled{opacity:.6;cursor:wait}
+.pl-choice{display:block;width:100%;padding:0;overflow:hidden;text-align:left;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);font:inherit;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,.16)}
+.pl-choice:hover{border-color:var(--accent)}.pl-choice:disabled{opacity:.6;cursor:wait}
 .pl-cover{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--bg3);color:var(--muted)}
 .pl-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.pl-choice-icon svg,.pl-search-icon svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.pl-search-icon svg{width:16px;height:16px}
 .pl-cover-count{position:absolute;right:8px;bottom:8px;display:flex;align-items:center;gap:5px;padding:5px 7px;border-radius:6px;background:rgba(0,0,0,.76);color:#fff;font-size:10px;font-weight:800;line-height:1}.pl-cover-count svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}

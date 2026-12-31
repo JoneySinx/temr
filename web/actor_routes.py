@@ -364,12 +364,8 @@ ACTOR_PROFILE_CSS = '''<style>
 @media(min-width:700px){.gallery-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
 .gallery-item-wrap{position:relative;border-radius:11px;overflow:hidden;border:1px solid var(--border);aspect-ratio:1;cursor:pointer;background:var(--bg3)}
 .gallery-item-wrap:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.gallery-item{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s,transform .3s ease}
+.gallery-item{width:100%;height:100%;object-fit:cover;opacity:0}
 .gallery-item.on{opacity:1}
-.gallery-item-wrap:hover .gallery-item{transform:scale(1.06)}
-.actor-gal-enter{opacity:0}
-.actor-gal-enter.in{animation:actorGalIn .55s cubic-bezier(.34,1.2,.64,1) forwards}
-@keyframes actorGalIn{0%{opacity:0;transform:translateY(26px) scale(.94)}60%{opacity:1;transform:translateY(-4px) scale(1.01)}100%{opacity:1;transform:none}}
 .gallery-del-btn{position:absolute;top:7px;right:7px;background:rgba(160,8,8,.92);border:0;color:#fff;padding:4px 8px;border-radius:6px;font-size:10px;font-weight:800;cursor:pointer;z-index:5;opacity:0;transition:opacity .2s}
 .gallery-item-wrap:hover .gallery-del-btn,.gallery-item-wrap:focus-within .gallery-del-btn{opacity:1}
 @media(hover:none){.gallery-del-btn{opacity:1;min-width:34px;min-height:34px}}
@@ -378,7 +374,7 @@ ACTOR_PROFILE_CSS = '''<style>
 .profile-modal-card{border-radius:18px!important;box-shadow:0 24px 70px rgba(0,0,0,.5)}.profile-modal-card .profile-section{border-radius:12px}.profile-field .em-input:focus{box-shadow:0 0 0 3px rgba(var(--accent-rgb),.12)}.profile-link-add:hover,.profile-cancel:hover{border-color:var(--accent)}
 @media(max-width:767px){.actor-header-wrap{flex-direction:column;align-items:stretch;gap:18px;padding:16px;margin-bottom:20px;border-radius:16px}.avatar-box-master{flex:0 1 100%;width:100%;max-width:100%;height:auto;aspect-ratio:3/4;border-radius:12px}.actor-identity{flex-basis:100%}}
 @media(max-width:600px){.actor-page{padding:16px 12px 50px}.actor-identity h1{font-size:24px;letter-spacing:-.5px}.actor-tab-bar{justify-content:space-around;margin:16px 0 18px}.actor-tab{flex:1;min-width:0;padding:12px 6px;font-size:12.5px;gap:4px}.actor-tab::after{left:8px;right:8px}.lightbox-nav{width:38px;height:38px;font-size:20px}.lightbox-prev{left:10px}.lightbox-next{right:10px}}
-@media(prefers-reduced-motion:reduce){.actor-header-wrap,.actor-panel,.actor-tab,.actor-tab::after,.gallery-item,.actor-gal-enter,.actor-gal-enter.in,.lightbox,.lightbox-img{animation:none!important;transition:none!important;opacity:1!important;transform:none!important}}
+@media(prefers-reduced-motion:reduce){.actor-header-wrap,.actor-panel,.actor-tab,.actor-tab::after,.gallery-item,.lightbox,.lightbox-img{animation:none!important;transition:none!important;opacity:1!important;transform:none!important}}
 </style>'''
 
 
@@ -415,7 +411,7 @@ async def actor_profile_display(req):
     else:
         gallery_v = actor.get("gallery_revision") or int(actor.get("gallery_updated_at") or actor.get("photo_updated_at") or actor.get("created_at") or 0)
         gallery_urls = [f"/api/actor/photo?id={actor_id}&gallery_idx={i}&v={quote(str(gallery_v), safe='')}" for i in range(len(gallery_list))]
-        g_items = "".join([f'<div class="gallery-item-wrap actor-gal-enter" role="button" tabindex="0" aria-label="Enlarge image" data-src="{html.escape(gallery_urls[i], quote=True)}" data-idx="{i}" onclick="openLightbox(this.dataset.src,{i})"><img src="{html.escape(gallery_urls[i], quote=True)}" class="gallery-item" loading="lazy" onload="this.classList.add(\'on\')" onerror="this.classList.add(\'on\')">' + (f'<button class="gallery-del-btn" title="Remove" onclick="deleteGalleryImage(\'{actor_id}\', {i}, event)">✕</button>' if role=='admin' else "") + '</div>' for i in range(len(gallery_list))])
+        g_items = "".join([f'<div class="gallery-item-wrap" role="button" tabindex="0" aria-label="Enlarge image" data-src="{html.escape(gallery_urls[i], quote=True)}" data-idx="{i}" onclick="openLightbox(this.dataset.src,{i})"><img src="{html.escape(gallery_urls[i], quote=True)}" class="gallery-item" loading="lazy" onload="this.classList.add(\'on\')" onerror="this.classList.add(\'on\')">' + (f'<button class="gallery-del-btn" title="Remove" onclick="deleteGalleryImage(\'{actor_id}\', {i}, event)">✕</button>' if role=='admin' else "") + '</div>' for i in range(len(gallery_list))])
         gallery_grid_html += f'<div class="gallery-grid">{g_items}</div>'
 
     admin_top_btns = (
@@ -611,21 +607,13 @@ function closeLightbox(){{
     setTimeout(()=>{{if(!lb.classList.contains('open'))lb.style.display='none';}},200);
     if(actorLightReturnFocus&&actorLightReturnFocus.focus)actorLightReturnFocus.focus();
 }}
-function staggerActorGallery(){{
-    var items=document.querySelectorAll('#tab-gallery .gallery-item-wrap');
-    var noMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    items.forEach(function(el,i){{
-        var img=el.querySelector('img.gallery-item');
-        if(img&&img.complete&&img.naturalWidth)img.classList.add('on');
-        if(noMotion){{el.classList.remove('actor-gal-enter','in');el.style.animationDelay='';return;}}
-        el.classList.remove('in');
-        el.classList.add('actor-gal-enter');
-        var delay=Math.round(Math.min(i,8)*0.06*1000)/1000;
-        el.style.animationDelay=delay+'s';
-        void el.offsetWidth;
-        el.classList.add('in');
-        setTimeout(function(){{el.classList.remove('actor-gal-enter','in');el.style.animationDelay='';}},(0.55+delay)*1000);
+function animateActorGallery(){{
+    var grid=document.querySelector('#tab-gallery .gallery-grid');
+    if(!grid)return;
+    grid.querySelectorAll('img.gallery-item').forEach(function(img){{
+        if(img.complete&&img.naturalWidth)img.classList.add('on');
     }});
+    animateLibrary(grid);
 }}
 var ACTOR_TAB_MAP={{'overview':'tab-info','info':'tab-info','tab-info':'tab-info','videos':'tab-video','video':'tab-video','tab-video':'tab-video','gallery':'tab-gallery','tab-gallery':'tab-gallery'}};
 function activateActorTab(name,init){{
@@ -646,7 +634,7 @@ function activateActorTab(name,init){{
         if(!actVideosLoaded)triggerActorSearchAjax();
         else animateLibrary(document.getElementById('actor_video_results'));
     }}
-    if(tId==='tab-gallery')staggerActorGallery();
+    if(tId==='tab-gallery')animateActorGallery();
     if(!init&&window.history&&window.history.replaceState){{
         try{{var u=new URL(location.href);u.searchParams.set('tab',activeTabName);history.replaceState(null,'',u.pathname+u.search);}}catch(_){{}}
     }}

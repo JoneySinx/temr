@@ -49,14 +49,12 @@ SEARCH_PANEL_CSS = """
 GROUP_CARD_CSS = """
 <style>
 
-.grp-card{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;position:relative;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,.2);transition:transform .22s cubic-bezier(.25,.8,.25,1),border-color .18s,box-shadow .18s}
+.grp-card{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;position:relative;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,.2);}
 .grp-card.open{border-color:var(--accent)}
 
-.grp-card:not(.open):hover{transform:translateY(-6px) scale(1.02);border-color:var(--accent);box-shadow:0 15px 35px rgba(0,0,0,.6),0 0 15px rgba(var(--accent-rgb),.3);z-index:2}
-.grp-card:not(.open):active{transform:scale(.96);transition:transform .1s}
+.grp-card:not(.open):hover{border-color:var(--accent);box-shadow:0 15px 35px rgba(0,0,0,.6),0 0 15px rgba(var(--accent-rgb),.3);z-index:2}
 .grp-card:not(.open) .grp-title{transition:color .18s;text-decoration:none}
 .grp-card:not(.open) .grp-title:hover{color:var(--accent);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:2px}
-.grp-card:not(.open):hover .grp-master .fc-poster{transform:scale(1.08)}
 .grp-card.open{grid-column:1/-1;box-shadow:0 8px 28px rgba(0,0,0,.45);cursor:default}
 .grp-body{padding:12px 12px 13px}
 .grp-title{color:var(--text);font-size:12.5px;font-weight:600;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -119,11 +117,6 @@ body.light .grp-card.open .grp-open-title{color:var(--accent);background:rgba(va
 .grp-card.open>.grp-variants{display:grid;grid-template-columns:1fr;gap:8px;padding:10px}
 @media(min-width:600px){.grp-card.open>.grp-variants{grid-template-columns:repeat(3,1fr)}}
 
-@keyframes groupFileEnter{0%{opacity:0;transform:translateY(16px) scale(.94)}65%{opacity:1;transform:translateY(-3px) scale(1.012)}100%{transform:none}}
-.grp-card.open .grp-variants .file-card:nth-child(-n+12){animation:groupFileEnter .42s ease-out}
-@media(hover:hover){.grp-variants .file-card:hover{transform:translateY(-3px) scale(1.01)}}
-.grp-variants .file-card:active{transform:scale(.98)}
-@media(prefers-reduced-motion:reduce){.grp-card.open .grp-variants .file-card:nth-child(-n+12){animation:none}.grp-variants .file-card,.grp-variants .fc-poster{transition:none}.grp-variants .file-card:hover,.grp-variants .file-card:active,.grp-variants .file-card:hover .fc-poster{transform:none}}
 
 .sel-mode .file-card{cursor:pointer}
 .sel-mode .file-card::after{content:'';position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.55);z-index:7;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:900}
@@ -508,6 +501,7 @@ function setGroupExpanded(el){
     if(isOpen&&group){
         var box=el.querySelector('.grp-variants');
         if(!box.childElementCount)box.innerHTML=groupContents(group,subgroupRows(group));
+        animateLibrary(box);
     }
     if(!manages){var poster=el.querySelector('.group-poster-trigger');if(poster)poster.setAttribute('aria-expanded',isOpen?'true':'false');}
     if(isOpen){openGroups[k]=1;if(focusWasTitle&&head)(head.hasAttribute('data-text-trigger')?openTitle:head).focus();}

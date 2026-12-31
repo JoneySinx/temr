@@ -82,14 +82,22 @@ html.light, body.light {
   border:1px solid currentColor;background:linear-gradient(currentColor 0 0) 50% 25%/1px 3px no-repeat,
   linear-gradient(currentColor 0 0) 75% 55%/3px 1px no-repeat}
 
-@keyframes cardEnter{
-  0%  {opacity:0;transform:translateY(36px) scale(0.93)}
-  55% {opacity:1;transform:translateY(-5px) scale(1.015)}
-  75% {transform:translateY(2px) scale(0.998)}
-  100%{opacity:1;transform:translateY(0) scale(1)}
-}
 .card-enter{opacity:0}
-.card-enter.card-visible{animation:cardEnter .6s cubic-bezier(.34,1.2,.64,1) forwards}
+@media(prefers-reduced-motion:no-preference){
+  :is(.file-card,.grp-card,.act-card,.pl-choice,.rb-card,.gallery-item-wrap,.fc){
+    transition:transform .22s cubic-bezier(.25,.8,.25,1),border-color .18s,box-shadow .18s}
+  :is(.fc-poster,.act-poster,.pl-cover img,.rb-thumb img,.gallery-item,.fp){
+    transition:opacity .35s,transform .5s cubic-bezier(.25,1,.5,1)}
+  @media(hover:hover){
+    :is(.file-card,.grp-card:not(.open),.act-card,.pl-choice:enabled,.rb-card,.gallery-item-wrap,.fc):hover{
+      transform:translateY(-6px) scale(1.02)}
+    .file-card:hover .fc-poster,.grp-card:not(.open):hover>.grp-master .fc-poster,
+    .act-card:not(.zoom-source):hover .act-poster,.pl-choice:enabled:hover .pl-cover img,
+    .rb-card:hover .rb-thumb img,.gallery-item-wrap:hover .gallery-item,.fc:hover .fp{transform:scale(1.08)}
+  }
+  :is(.file-card,.grp-card:not(.open),.act-card,.pl-choice:enabled,.rb-card,.gallery-item-wrap,.fc):active{
+    transform:scale(.96);transition:transform .1s}
+}
 @keyframes libraryEnter{
   0%{opacity:0;transform:scale(.90)}
   58%{opacity:1;transform:scale(1.022)}
@@ -108,7 +116,7 @@ html.light, body.light {
 }
 .scroll-entries>.entry-top.card-visible{transform-origin:center bottom}
 .scroll-entries>:is(.entry-top,.entry-bottom).card-visible{animation-duration:.48s}
-@media(prefers-reduced-motion:reduce){.card-enter{opacity:1}.card-enter.card-visible,.scroll-entries>.card-enter.card-visible{animation:none}}
+@media(prefers-reduced-motion:reduce){.card-enter{opacity:1}.scroll-entries>.card-enter.card-visible{animation:none}}
 
 
 .search-wrap{flex:1;min-width:0;display:flex;align-items:center;background:var(--bg3);border:1.5px solid var(--border);border-radius:12px;padding:0 8px 0 16px;gap:8px;overflow:hidden;min-height:38px;transition:border-color .18s,box-shadow .18s}

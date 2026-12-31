@@ -57,9 +57,7 @@ function showMediaPager(boxId,page,next,hasRows,prefix=''){
     document.getElementById(prefix+'pgInfo').textContent='Page '+page;
 }
 
-function staggerCards(container,onReveal,libraryCards){
-    var repeat=!!libraryCards;
-    var cards=libraryCards||container.querySelectorAll('.card-enter');
+function staggerCards(container,onReveal,cards){
     if(!cards.length) return null;
     function showImmediately(){
         cards.forEach(function(c){
@@ -76,22 +74,22 @@ function staggerCards(container,onReveal,libraryCards){
     var obs;
     try{
         obs=new window.IntersectionObserver(function(entries){
-            if(repeat && container._entryObserver!==obs)return;
+            if(container._entryObserver!==obs)return;
             var seen=0;
             entries.forEach(function(entry){
                 var c=entry.target;
                 if(!entry.isIntersecting){
-                    if(repeat && visible.delete(c))resetCardEntry(c);
+                    if(visible.delete(c))resetCardEntry(c);
                     return;
                 }
                 // Re-arm only after a full exit, not on every threshold crossing.
                 if(visible.has(c))return;
                 visible.add(c);
                 if(initialBatch && c._skipFirstEntry){resetCardEntry(c);return;}
-                if(repeat && c.matches(':focus-within')){resetCardEntry(c);return;}
+                if(c.matches(':focus-within')){resetCardEntry(c);return;}
                 c.classList.add('card-enter');
-                var delay=repeat ? (initialBatch ? Math.min(seen,4)*0.025 : 0) : Math.min(seen,10)*0.08;
-                if(repeat&&!initialBatch){
+                var delay=initialBatch ? Math.min(seen,4)*0.025 : 0;
+                if(!initialBatch){
                     // Scale from the entering edge so the observed card stays in view.
                     var top=entry.rootBounds ? entry.rootBounds.top : 0;
                     c.classList.add(entry.boundingClientRect.top<=top?'entry-top':'entry-bottom');
@@ -100,10 +98,6 @@ function staggerCards(container,onReveal,libraryCards){
                 c.style.animationDelay=delay+'s';
                 c.classList.add('card-visible');
                 if(typeof onReveal==='function')onReveal(c);
-                if(!repeat){
-                    obs.unobserve(c);
-                    setTimeout(()=>resetCardEntry(c),(0.6+delay)*1000);
-                }
             });
             initialBatch=false;
         },{threshold:0.01});
@@ -124,6 +118,7 @@ function finishLibraryEntry(event){
         resetCardEntry(event.target);
 }
 function stopLibraryAnimation(container){
+    container.querySelectorAll(':scope > .grp-card > .grp-variants.scroll-entries').forEach(stopLibraryAnimation);
     if(container._entryObserver)container._entryObserver.disconnect();
     container.removeEventListener('animationend',finishLibraryEntry);
     container._entryObserver=null;
@@ -131,7 +126,7 @@ function stopLibraryAnimation(container){
 function animateLibrary(container,seenKeys,switching=false){
     stopLibraryAnimation(container);
     container.classList.add('scroll-entries');
-    var cards=container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc,.act-card,.rb-card,.pl-entry:not(.active))');
+    var cards=container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc,.act-card,.rb-card,.gallery-item-wrap,.sgm-item,.pl-entry:not(.active))');
     cards.forEach(function(card){
         card.classList.remove('card-visible','entry-top','entry-bottom');
         card._skipFirstEntry=switching||!!seenKeys&&seenKeys.has(card._playlistEntranceKey);
@@ -141,6 +136,9 @@ function animateLibrary(container,seenKeys,switching=false){
     container._entryObserver=staggerCards(container,seenKeys?function(card){
         seenKeys.add(card._playlistEntranceKey);
     }:null,cards);
+    container.querySelectorAll(':scope > .grp-card.open > .grp-variants').forEach(function(box){
+        animateLibrary(box,null,switching);
+    });
     if(switching)animateModeSwitch(container);
 }
 

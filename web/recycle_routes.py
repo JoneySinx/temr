@@ -62,7 +62,7 @@ _CSS = """<style>
 .rb-grid{display:grid;grid-template-columns:1fr;gap:10px}
 @media(min-width:720px){.rb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:1120px){.rb-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.rb-card{position:relative;display:flex;gap:12px;min-width:0;background:var(--card);border:1px solid var(--border);border-radius:11px;padding:11px;transition:border-color .15s}
+.rb-card{position:relative;display:flex;gap:12px;min-width:0;background:var(--card);border:1px solid var(--border);border-radius:11px;padding:11px}
 .rb-card:hover{border-color:var(--muted)}
 .rb-card.rb-active{z-index:40;border-color:var(--accent)}
 .rb-thumb-wrap{position:relative;flex:none;width:92px;height:72px;border-radius:8px;overflow:hidden;background:var(--bg3);border:1px solid var(--border)}
