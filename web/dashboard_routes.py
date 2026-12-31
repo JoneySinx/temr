@@ -96,6 +96,26 @@ body.light .grp-card.open .grp-open-title{color:var(--accent);background:rgba(va
 .subgroup-row{min-width:0;--ep:var(--brand-label);--ep-bg:var(--brand-soft)}
 .grp-card.subgroup-row.open,.grp-card.subgroup-row:not(.open):hover{border-color:var(--ep);box-shadow:none}
 .grp-card.subgroup-row.open>.grp-openhead .grp-open-title{color:var(--ep);background:var(--ep-bg);border-color:var(--ep)}
+@supports (background-clip:text) or (-webkit-background-clip:text){
+  @media (forced-colors:none){
+    .grp-card.open>.grp-openhead .grp-open-title{
+      --title-spectrum:linear-gradient(100deg,#ff5343,#ffab24,#ffe942,#65ff49,#28edcf,#c49aff);
+      --title-glow:#ff36cc85;
+      background:#27232d;border-left-color:#ff5343;color:#fff
+    }
+    .grp-card.subgroup-row.open>.grp-openhead .grp-open-title{
+      --title-spectrum:linear-gradient(100deg,#51fff0,#79bcff,#c39bff,#ff78dd,#ffb485);
+      --title-glow:#558cff99;
+      background:#191f36;border-left-color:#51fff0
+    }
+    .grp-card.open>.grp-openhead .grp-open-title .title-spectrum{
+      display:inline-block;max-width:100%;overflow-wrap:anywhere;vertical-align:top;
+      font-style:italic;padding-right:.12em;background-image:var(--title-spectrum);
+      -webkit-background-clip:text;background-clip:text;color:transparent;
+      filter:drop-shadow(0 0 4px var(--title-glow))
+    }
+  }
+}
 .grp-card.open>.grp-variants{display:grid;grid-template-columns:1fr;gap:8px;padding:10px}
 @media(min-width:600px){.grp-card.open>.grp-variants{grid-template-columns:repeat(3,1fr)}}
 
@@ -408,7 +428,7 @@ function groupHtml(g){
         '<div class="grp-master">'+poster+
             '<div class="grp-body"><button type="button" class="grp-title grp-title-button" aria-expanded="'+(open?'true':'false')+'" aria-controls="gv-'+esc(g.key)+'" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+textInfo+'</div>'+
         '</div>'+
-        '<div class="grp-openhead"'+headControl+'>'+details+'<button type="button" class="grp-title grp-open-title" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+rename+(canManage?'<span class="grp-oadmin">'+adm+'</span>':'')+'<span class="grp-arrow">&#9662;</span></div>'+
+        '<div class="grp-openhead"'+headControl+'>'+details+'<button type="button" class="grp-title grp-open-title" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))"><span class="title-spectrum">'+g.title+'</span></button>'+rename+(canManage?'<span class="grp-oadmin">'+adm+'</span>':'')+'<span class="grp-arrow">&#9662;</span></div>'+
         (g.read_only_group&&!nested?'<div class="sg-preview-note">'+(g.truncated?'Only part of this group is shown. ':'')+'File preview only. To edit or merge, open the saved group in search.</div>':'')+
         '<div class="grp-variants" id="gv-'+esc(g.key)+'">'+inner+'</div>'+
     '</div>';
