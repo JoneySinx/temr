@@ -98,19 +98,29 @@ html.light, body.light {
   :is(.file-card,.grp-card:not(.open),.act-card,.pl-choice:enabled,.rb-card,.gallery-item-wrap,.fc):active{
     transform:scale(.96);transition:transform .1s}
 }
+/* Scale and fade on transform, bounce on translate so both tracks compose.
+   cardEnter finishes last and owns the shared animationend cleanup. */
+@keyframes libraryEnter{
+  0%{opacity:0;transform:scale(.90)}
+  58%{opacity:1;transform:scale(1.022)}
+  80%{opacity:1;transform:scale(.993)}
+  100%{opacity:1;transform:none}
+}
 @keyframes cardEnter{
-  0%  {opacity:0;transform:translateY(var(--entry-y,36px)) scale(var(--entry-scale,.93))}
-  55% {opacity:1;transform:translateY(var(--entry-peak,-5px)) scale(1.015)}
-  75% {transform:translateY(var(--entry-settle,2px)) scale(.998)}
-  100%{opacity:1;transform:translateY(0) scale(1)}
+  0%  {translate:0 var(--entry-y)}
+  55% {translate:0 var(--entry-peak)}
+  75% {translate:0 var(--entry-settle)}
+  100%{translate:0 0}
 }
 .scroll-entries>.card-enter.card-visible{
-  --entry-y:36px;--entry-scale:.93;--entry-peak:-5px;--entry-settle:2px;
-  animation:cardEnter .6s cubic-bezier(.34,1.2,.64,1) both;
+  --entry-y:36px;--entry-peak:-5px;--entry-settle:2px;
+  transform-origin:center top;
+  animation:libraryEnter .54s cubic-bezier(.25,.65,.35,1) both,
+            cardEnter .6s cubic-bezier(.34,1.2,.64,1) both;
 }
 .scroll-entries>.card-visible.entry-scroll{
-  --entry-y:16px;--entry-scale:.97;--entry-peak:-3px;--entry-settle:1px;
-  animation-duration:.38s;transform-origin:center top;
+  --entry-y:16px;--entry-peak:-3px;--entry-settle:1px;
+  animation-duration:.36s,.38s;
 }
 .scroll-entries>.card-visible.entry-above{
   --entry-y:-16px;--entry-peak:3px;--entry-settle:-1px;
