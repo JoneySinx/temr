@@ -70,22 +70,37 @@ function staggerCards(container,onReveal,cards){
         showImmediately();return null;
     }
 
-    var seen=0;
+    var visible=new WeakSet(),initialBatch=true;
     var obs;
     try{
         obs=new window.IntersectionObserver(function(entries){
             if(container._entryObserver!==obs)return;
+            var seen=0;
             entries.forEach(function(entry){
                 var c=entry.target;
-                if(!entry.isIntersecting)return;
-                obs.unobserve(c);
+                if(!entry.isIntersecting){
+                    visible.delete(c);
+                    // Cancel pending delays and offscreen animations during fast scrolling.
+                    var rect=entry.boundingClientRect,root=entry.rootBounds;
+                    if(c.classList.contains('card-visible')&&root&&(
+                        rect.bottom<root.top-8||rect.top>root.bottom+40||
+                        getComputedStyle(c).transform==='none'))resetCardEntry(c);
+                    return;
+                }
+                if(visible.has(c))return;
+                visible.add(c);
+                // The bounce itself can cross the viewport edge. Don't restart it mid-flight.
+                if(c.classList.contains('card-visible'))return;
+                if(initialBatch&&!c.classList.contains('card-enter'))return;
                 if(c.matches(':focus-within')){resetCardEntry(c);return;}
+                c.classList.add('card-enter');
                 var delay=Math.min(seen++,10)*0.08;
                 c.style.animationDelay=delay+'s';
                 c.classList.add('card-visible');
                 if(typeof onReveal==='function')onReveal(c);
             });
-        },{threshold:0.08});
+            initialBatch=false;
+        },{threshold:[0,0.08]});
         cards.forEach(function(c){ obs.observe(c); });
         return obs;
     }catch(_){
@@ -119,11 +134,11 @@ function animateLibrary(container,seenKeys,switching=false){
     container.addEventListener('animationend',finishLibraryEntry);
     container._entryObserver=staggerCards(container,seenKeys?function(card){
         seenKeys.add(card._playlistEntranceKey);
-    }:null,container.querySelectorAll(':scope > .card-enter'));
+    }:null,cards);
     container.querySelectorAll(':scope > .grp-card.open > .grp-variants').forEach(function(box){
         animateLibrary(box,null,switching);
     });
-    if(switching&&seenKeys&&!container._entryObserver)animateModeSwitch(container);
+    if(switching&&seenKeys&&!container.querySelector(':scope > .card-enter'))animateModeSwitch(container);
 }
 
 function animateModeSwitch(grid){
