@@ -15,7 +15,7 @@ _ENTRY = frozenset({
     '/', '/health', '/login', '/api/login', '/logout', '/register',
     '/api/register_step1', '/api/register_step2', '/verify_registration',
     '/forgot_password', '/api/forgot_password', '/api/reset_password',
-    '/favicon.ico', '/brand-icon-32.png', '/brand-icon-192.png', _css_path, _js_path,
+    '/yourx.webp', '/favicon.ico', '/brand-icon-32.png', '/brand-icon-192.png', _css_path, _js_path,
 })
 _MEDIA = frozenset({'/watch/{message_id}', '/open-watch/{message_id}',
                     '/download/{message_id}', '/api/watch/switch', '/miniapp'})

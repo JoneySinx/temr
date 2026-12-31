@@ -1,4 +1,4 @@
-"""Public, static browser icons for the YourX brand."""
+"""Public, static logo and browser icons for the YourX brand."""
 from pathlib import Path
 
 from aiohttp import web
@@ -21,3 +21,8 @@ async def brand_icon_32(_request):
 @brand_routes.get('/brand-icon-192.png')
 async def brand_icon_192(_request):
     return web.FileResponse(_STATIC_DIR / 'brand-icon-192.png', headers=_ICON_HEADERS)
+
+
+@brand_routes.get('/yourx.webp')
+async def yourx_logo(_request):
+    return web.FileResponse(_STATIC_DIR / 'yourx.webp', headers=_ICON_HEADERS)
