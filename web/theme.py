@@ -98,15 +98,14 @@ html.light, body.light {
   :is(.file-card,.grp-card:not(.open),.act-card,.pl-choice:enabled,.rb-card,.gallery-item-wrap,.fc):active{
     transform:scale(.96);transition:transform .1s}
 }
-@keyframes libraryEnter{
-  0%{opacity:0;transform:scale(.90)}
-  58%{opacity:1;transform:scale(1.022)}
-  80%{opacity:1;transform:scale(.993)}
-  100%{opacity:1;transform:none}
+@keyframes cardEnter{
+  0%  {opacity:0;transform:translateY(36px) scale(0.93)}
+  55% {opacity:1;transform:translateY(-5px) scale(1.015)}
+  75% {transform:translateY(2px) scale(0.998)}
+  100%{opacity:1;transform:translateY(0) scale(1)}
 }
 .scroll-entries>.card-enter.card-visible{
-  transform-origin:center top;
-  animation:libraryEnter .54s cubic-bezier(.25,.65,.35,1) both;
+  animation:cardEnter .6s cubic-bezier(.34,1.2,.64,1) forwards;
 }
 /* Only keyboard focus should snap a card into place. Moving a pointer target
    between press and release can swallow a click on the title. */
@@ -114,8 +113,6 @@ html.light, body.light {
 @media (pointer:coarse){
   body :is(.topbar,.tb){-webkit-backdrop-filter:none;backdrop-filter:none}
 }
-.scroll-entries>.entry-top.card-visible{transform-origin:center bottom}
-.scroll-entries>:is(.entry-top,.entry-bottom).card-visible{animation-duration:.48s}
 @media(prefers-reduced-motion:reduce){.card-enter{opacity:1}.scroll-entries>.card-enter.card-visible{animation:none}}
 
 
