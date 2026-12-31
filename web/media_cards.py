@@ -246,7 +246,13 @@ function renderMediaFile(f, mode, opts) {
     var hasGroup = !!(f.gid || f.group_num);
     var showGroupBtn = (hasGroup && !opts.nested) ? `<button type="button" class="show-group-btn" aria-expanded="false" onclick="event.stopPropagation();toggleShowGroup(this,this.closest('.file-card').dataset.fid)">&#128193; Show Group</button>` : '';
     var trigger = (opts.admin || hasGroup || playlist) ? `<button type="button" class="file-poster-trigger" aria-label="${opts.admin ? 'Show file editing options' : (playlist ? 'Show video options' : 'Show group options')}" aria-expanded="false" onclick="posterTap(this.closest('.file-card'),event)"></button>` : '';
-    if(!text&&showGroupBtn&&actions.indexOf('<!--row-->')>=0){
+    if(opts.actionRows){
+        var bottomRow=opts.actionRows[1]+showGroupBtn+playlist;
+        actions=[opts.actionRows[0],bottomRow].filter(Boolean).map(function(row){
+            return '<div class="admin-row">'+row+'</div>';
+        }).join('');
+        showGroupBtn=playlist='';
+    }else if(!text&&showGroupBtn&&actions.indexOf('<!--row-->')>=0){
         actions=actions.split('<!--row-->').map(function(r){return '<div class="admin-row">'+r.split('__SG__').join(showGroupBtn)+'</div>';}).join('');
         showGroupBtn='';
     }else{
