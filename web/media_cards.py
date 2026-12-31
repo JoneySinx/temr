@@ -79,12 +79,13 @@ function staggerCards(container,onReveal,cards){
             entries.forEach(function(entry){
                 var c=entry.target;
                 if(!entry.isIntersecting){
-                    visible.delete(c);
-                    // Cancel pending delays and offscreen animations during fast scrolling.
+                    if(!visible.delete(c)||!c.classList.contains('card-visible'))return;
+                    // Ignore edge crossings caused by the bounce itself. Use the
+                    // observer's snapshot, never a synchronous style/layout read.
                     var rect=entry.boundingClientRect,root=entry.rootBounds;
-                    if(c.classList.contains('card-visible')&&root&&(
-                        rect.bottom<root.top-8||rect.top>root.bottom+40||
-                        getComputedStyle(c).transform==='none'))resetCardEntry(c);
+                    var margin=c.classList.contains('entry-scroll')?20:40;
+                    if(!root||rect.bottom<root.top-margin||rect.top>root.bottom+margin)
+                        resetCardEntry(c);
                     return;
                 }
                 if(visible.has(c))return;
@@ -93,14 +94,19 @@ function staggerCards(container,onReveal,cards){
                 if(c.classList.contains('card-visible'))return;
                 if(initialBatch&&!c.classList.contains('card-enter'))return;
                 if(c.matches(':focus-within')){resetCardEntry(c);return;}
-                c.classList.add('card-enter');
-                var delay=Math.min(seen++,10)*0.08;
-                c.style.animationDelay=delay+'s';
-                c.classList.add('card-visible');
+                // Keep the opening stagger short. Scrolling should never queue cards.
+                if(initialBatch){
+                    c.style.animationDelay=Math.min(seen++,5)*32+'ms';
+                }else{
+                    var root=entry.rootBounds;
+                    c.classList.add('entry-scroll');
+                    if(root&&entry.boundingClientRect.top<=root.top)c.classList.add('entry-above');
+                }
+                c.classList.add('card-enter','card-visible');
                 if(typeof onReveal==='function')onReveal(c);
             });
             initialBatch=false;
-        },{threshold:[0,0.08]});
+        },{threshold:0});
         cards.forEach(function(c){ obs.observe(c); });
         return obs;
     }catch(_){
@@ -109,7 +115,7 @@ function staggerCards(container,onReveal,cards){
     }
 }
 function resetCardEntry(card){
-    card.classList.remove('card-enter','card-visible');
+    card.classList.remove('card-enter','card-visible','entry-scroll','entry-above');
     card.style.animationDelay='';
 }
 // One listener per grid. Let CSS own the timing even when frames are delayed.
@@ -121,6 +127,7 @@ function stopLibraryAnimation(container){
     container.querySelectorAll(':scope > .grp-card > .grp-variants.scroll-entries').forEach(stopLibraryAnimation);
     if(container._entryObserver)container._entryObserver.disconnect();
     container.removeEventListener('animationend',finishLibraryEntry);
+    container.removeEventListener('animationcancel',finishLibraryEntry);
     container._entryObserver=null;
 }
 function animateLibrary(container,seenKeys,switching=false){
@@ -132,6 +139,7 @@ function animateLibrary(container,seenKeys,switching=false){
         if(!seenKeys||!seenKeys.has(card._playlistEntranceKey))card.classList.add('card-enter');
     });
     container.addEventListener('animationend',finishLibraryEntry);
+    container.addEventListener('animationcancel',finishLibraryEntry);
     container._entryObserver=staggerCards(container,seenKeys?function(card){
         seenKeys.add(card._playlistEntranceKey);
     }:null,cards);

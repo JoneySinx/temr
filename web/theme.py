@@ -99,13 +99,22 @@ html.light, body.light {
     transform:scale(.96);transition:transform .1s}
 }
 @keyframes cardEnter{
-  0%  {opacity:0;transform:translateY(36px) scale(0.93)}
-  55% {opacity:1;transform:translateY(-5px) scale(1.015)}
-  75% {transform:translateY(2px) scale(0.998)}
+  0%  {opacity:0;transform:translateY(var(--entry-y,36px)) scale(var(--entry-scale,.93))}
+  55% {opacity:1;transform:translateY(var(--entry-peak,-5px)) scale(1.015)}
+  75% {transform:translateY(var(--entry-settle,2px)) scale(.998)}
   100%{opacity:1;transform:translateY(0) scale(1)}
 }
 .scroll-entries>.card-enter.card-visible{
-  animation:cardEnter .6s cubic-bezier(.34,1.2,.64,1) forwards;
+  --entry-y:36px;--entry-scale:.93;--entry-peak:-5px;--entry-settle:2px;
+  animation:cardEnter .6s cubic-bezier(.34,1.2,.64,1) both;
+}
+.scroll-entries>.card-visible.entry-scroll{
+  --entry-y:16px;--entry-scale:.97;--entry-peak:-3px;--entry-settle:1px;
+  animation-duration:.38s;transform-origin:center top;
+}
+.scroll-entries>.card-visible.entry-above{
+  --entry-y:-16px;--entry-peak:3px;--entry-settle:-1px;
+  transform-origin:center bottom;
 }
 /* Only keyboard focus should snap a card into place. Moving a pointer target
    between press and release can swallow a click on the title. */
