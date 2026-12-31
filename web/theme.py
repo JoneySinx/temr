@@ -29,7 +29,9 @@ THEME_TOKENS = r'''
   --spectrum:linear-gradient(90deg,#ac25ff,#1979ff,#00eaff,#05fa92,#fff422,#ff5a00,#ff009e);
   --brand-bright:#ff34bb; --brand-ink:#ff68cc;
   --brand-soft:rgba(var(--accent-rgb),.12); --brand-line:rgba(var(--accent-rgb),.45);
-  --brand-label:#ff9ce6; --brand-gradient:linear-gradient(135deg,var(--accent),var(--brand-bright));
+  --brand-label:#ff9ce6; --brand-gradient:linear-gradient(115deg,#ae087f,#7623cb 52%,#0753ab);
+  --neon-panel:linear-gradient(115deg,#9139ff1c,transparent 42%,#00ceff0c 74%,#ff540015);
+  --neon-glow:0 3px 16px #911fff33;
   --source-primary:#78dda1; --source-cloud:#91caff; --source-archive:#ffd580;
   --header-bg:#040405; --cinema-header:linear-gradient(110deg,#190930,#040405 28%,#040405 78%,#340c04); --surface-wash:#882aff20;
   --surface-shadow:inset 0 1px #ffffff0d,0 5px 16px #0005; --focus-ring:rgba(var(--accent-rgb),.25);
@@ -38,7 +40,7 @@ html.light, body.light {
   color-scheme: light;
   --brand-ink:var(--accent-hover); --brand-label:#92106c;
   --source-primary:#106333; --source-cloud:#11519d; --source-archive:#824500;
-  --bg:#f3f3f3; --bg2:#ffffff; --bg3:#ebebeb; --bg4:#dedede;
+  --neon-panel:linear-gradient(115deg,#9223ff0d,transparent 50%,#00aaff0d); --bg:#f5f4fa; --bg2:#ffffff; --bg3:#ebebeb; --bg4:#dedede;
   --card:#ffffff; --text:#171717; --muted:#5e5e5e; --border:#d2d2d2;
   --header-bg:rgba(255,255,255,.95); --cinema-header:var(--header-bg); --surface-wash:rgba(0,0,0,.025);
   --surface-shadow:0 10px 26px rgba(0,0,0,.08); --focus-ring:rgba(var(--accent-rgb),.18);
@@ -164,18 +166,6 @@ WEB_SKIN = r'''
 /* Restrained cinematic surfaces; page-specific layouts remain unchanged. */
 .topbar{background:var(--cinema-header);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 4px 18px rgba(0,0,0,.18)}
 .topbar .topbar-right{margin-left:auto}
-body:not(.light):has(.topbar){
-  background-image:radial-gradient(ellipse 47% 32% at 0 100%,#5812b04a,transparent),radial-gradient(ellipse 46% 32% at 100% 100%,#ff43002b,transparent);
-  background-attachment:fixed
-}
-body:not(.light) .topbar{border-bottom:2px solid transparent;border-image:var(--spectrum) 1}
-body:not(.light) .desk-nav a[aria-current]::after{background:var(--spectrum);box-shadow:0 0 9px #cc29ff}
-body:not(.light) :is(.file-card,.grp-card,.act-card):hover{border-color:#24cbff;box-shadow:0 0 14px #0ecaff32}
-body:not(.light) :is(.search-box,.login-card){border-color:#46254e}
-body:not(.light) :is(.submit-btn,.sel-fab,.em-save-btn){
-  background-image:linear-gradient(116deg,#ae087f,#8325c9 54%,#115bb6);
-  box-shadow:inset 0 1px #ffffff59,0 3px 12px #e500ac44;color:white
-}
 .sidebar,.nav-edge{--drawer-width:min(74vw,268px);--edge-y:min(42vh,200px)}
 .sidebar{position:fixed;inset:0 auto auto 0;max-height:100vh;max-height:100dvh;width:var(--drawer-width);z-index:802;display:flex;flex-direction:column;overflow:hidden;background:var(--bg2);padding-top:env(safe-area-inset-top);visibility:hidden;transform:translateX(-100%);transition:transform .26s cubic-bezier(.2,.8,.2,1),visibility 0s .26s}
 .sidebar.open{visibility:visible;transform:translateX(0);transition-delay:0s}
@@ -281,3 +271,61 @@ WATCH_SKIN = r'''
 .inline-player-card{box-shadow:var(--surface-shadow)}
 ''' + FOCUS_STYLE + r'''
 '''
+
+# Shared by the dashboard, Telegram mini app and standalone video pages.
+NEON_SKIN = r'''
+body:not(.light):has(.topbar,.tb,.navbar){
+  background-image:radial-gradient(ellipse 48% 34% at 0 100%,#6015c24a,transparent),
+                   radial-gradient(ellipse 46% 32% at 100% 100%,#ff430034,transparent);
+  background-attachment:fixed
+}
+body :is(.topbar,.tb,.navbar){
+  border-bottom:2px solid transparent;border-image:var(--spectrum) 1
+}
+body .desk-nav a[aria-current]::after,body .actor-tab.active::after{
+  background:var(--spectrum);box-shadow:0 0 9px #cc29ff66
+}
+body .nav-edge::before{background:linear-gradient(#ef00b1,#832bff,#00d9ff)}
+body .sidebar{background-image:var(--neon-panel)}
+body .sidebar .sb-link.active,body .prof-tab.active{
+  background:var(--brand-gradient);color:white;box-shadow:var(--neon-glow)
+}
+body .sidebar .sb-link.active .sb-icon{color:inherit}
+body :is(.search-box,.login-card,.pl-detail-head,.stats-card:not(.collection-card),.operation-card,
+  .overview-panel,.prof-tab-bar,.inline-player-head,.post-summary,.sw.search-wrap){
+  background-image:var(--neon-panel);border-color:var(--brand-line)
+}
+body :is(.login-card,.inline-player-card,.pl-create,.post-summary,.overview-panel){
+  box-shadow:inset 0 2px #af36ef66,var(--neon-glow)
+}
+body :is(.search-btn,.submit-btn,.em-save-btn,.sel-fab,.sb-logout,.post-submit,
+  .pl-btn.primary,.playlist-picker-new,.playlist-picker-submit,.rb-btn.primary,
+  .catalog-actions .primary,.actor-btn:not(.ghost),.actor-category,.actor-tab.active .actor-tab-badge,
+  .inline-player-mark,.inline-player-next,.watch-notice a,.yx-panel button.yx-accept,.stats-page :where(#group-rescan),
+  .home-search-panel .gf-wrap,.actor-search-panel .gf-wrap,.bulk-wrap .primary):not(:disabled){
+  background-image:var(--brand-gradient);color:#fff;
+  box-shadow:inset 0 1px #ffffff55,var(--neon-glow)
+}
+body :is(.theme-btn,.pg-btn,.back-pill-btn,.inline-player-action-btn,.cb):enabled:hover,
+body :is(.search-wrap,.pl-search-wrap,.sw):focus-within,
+body :is(.prof-input,.em-input,.pl-input):focus{
+  border-color:var(--brand-bright);box-shadow:0 0 0 3px var(--focus-ring)
+}
+body :is(.file-card,.grp-card,.act-card,.pl-entry,.fc):not(.sel):not(.open){
+  background-image:var(--neon-panel)
+}
+@media(hover:hover){
+  body :is(#results,#actor_video_results,.pl-page,.main,.dir-grid) :is(.file-card,.grp-card,.act-card,.fc,.pl-entry):not(.sel):not(.open):hover{
+    border-color:#20b5e2;box-shadow:0 0 14px #0ecaff36
+  }
+}
+body :is(.media-chip.group-id-chip:not(.pending),.playlist-thumb-add){
+  background-image:linear-gradient(120deg,#ad077e,#712bc6,#064f9c)
+}
+body .media-chip.group-id-chip:not(.pending){--chip-edge:#391470}
+body :is(input,progress){accent-color:var(--accent)}
+::selection{color:white;background:#7826bd}
+'''
+WEB_SKIN += NEON_SKIN
+MINI_SKIN += NEON_SKIN
+WATCH_SKIN += NEON_SKIN

@@ -6,6 +6,8 @@ from aiohttp import web
 
 from database.users_chats_db import web_db
 from web import search_api
+from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
+from web.theme import THEME_TOKENS
 from web.stream_routes import PUBLIC_MEDIA_ROUTES
 from web.login_routes import _is_https
 from web.web_assets import get_auth, get_media_auth, _css_path, _js_path
@@ -45,9 +47,12 @@ async def telegram_media(req):
 _LAUNCH = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Admin sign in</title>
-<style>body{background:#000;color:white;text-align:center;margin:30vh auto;font:16px system-ui}
-a{color:white;background:#cf0017;padding:12px 20px;border-radius:9px;text-decoration:none}</style>
-</head><body><p id="status">Checking admin access…</p><a href="/login">Admin sign in</a>
+""" + FAVICON_LINKS + "<style>" + THEME_TOKENS + BRAND_CSS + """
+body{background:var(--bg);color:white;text-align:center;margin:30vh auto;font:16px system-ui}
+img.yourx-lockup{width:min(78vw,300px);margin:auto}
+p{margin-bottom:32px}
+a{color:white;background:var(--brand-gradient);padding:12px 20px;border-radius:9px;text-decoration:none}</style>
+</head><body>""" + BRAND_MARKUP + """<p id="status">Checking admin access…</p><a href="/login">Admin sign in</a>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 (async()=>{

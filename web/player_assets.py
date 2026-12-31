@@ -30,7 +30,7 @@ body.light .inline-player-status.error,html.light .inline-player-status.error{co
 .inline-player-switch-banner{display:flex;align-items:center;gap:11px}
 .inline-player-switch-ico{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;background:rgba(var(--accent-rgb),.14);color:#ff6b74}
 body.light .inline-player-switch-ico,html.light .inline-player-switch-ico{background:rgba(var(--accent-rgb),.1);color:var(--accent)}
-.inline-player-next{display:inline-flex;align-items:center;flex:none;min-height:38px;gap:6px;padding:0 12px;border-radius:8px;border:0;background:var(--accent,#ec0016);color:white;cursor:pointer;font:inherit;font-size:13px;font-weight:700}
+.inline-player-next{display:inline-flex;align-items:center;flex:none;min-height:38px;gap:6px;padding:0 12px;border-radius:8px;border:0;background:var(--accent,#ad077e);color:white;cursor:pointer;font:inherit;font-size:13px;font-weight:700}
 .inline-player-next:hover{background:var(--accent-hover)}
 .inline-player-next:focus-visible{outline:2px solid var(--text);outline-offset:3px}
 .inline-player-switch-copy{min-width:0;flex:1}
