@@ -106,6 +106,15 @@ body.light .grp-card.open .grp-open-title{color:var(--accent);background:rgba(va
       --title-glow:#558cff99;
       background:#191f36;border-left-color:#51fff0
     }
+    .light .grp-card.open>.grp-openhead .grp-open-title{
+      --title-spectrum:linear-gradient(100deg,#b31929,#974000,#735000,#236424,#00645b,#6a339e);
+      --title-glow:transparent;
+      background:#fff4f4;border-left-color:var(--accent);color:var(--text)
+    }
+    .light .grp-card.subgroup-row.open>.grp-openhead .grp-open-title{
+      --title-spectrum:linear-gradient(100deg,#00645b,#18539b,#6632a2,#9b2169,#984218);
+      background:#f1f6ff;border-left-color:#167d91
+    }
     .grp-card.open>.grp-openhead .grp-open-title .title-spectrum{
       display:inline-block;max-width:100%;overflow-wrap:anywhere;vertical-align:top;
       font-style:italic;padding-right:.12em;background-image:var(--title-spectrum);
