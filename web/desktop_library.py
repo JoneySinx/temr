@@ -2,20 +2,20 @@
 
 DESKTOP_CSS = r'''
 .desk-nav{display:none}
-#results,.dir-grid{--library-columns:1}
+:is(#results,#actor_video_results),.dir-grid{--library-columns:1}
 #dir_grid_container{--library-columns:2}
 #results{
   --subtle:color-mix(in srgb,var(--text) 9%,transparent);
 }
-.dir-grid,#results.res-grid,#results .grp-card.open>.grp-variants{
+.dir-grid,:is(#results,#actor_video_results).res-grid,:is(#results,#actor_video_results) .grp-card.open>.grp-variants{
   grid-template-columns:repeat(var(--library-columns),minmax(0,1fr));gap:12px
 }
-#results :is(.grp-card,.file-card,.grp-master,.grp-body,.fc-body){min-width:0}
+:is(#results,#actor_video_results) :is(.grp-card,.file-card,.grp-master,.grp-body,.fc-body){min-width:0}
 #results :is(.fc-name,.grp-title,.episode-chip,.group-id-chip){overflow-wrap:anywhere;max-width:100%}
 #results :is(.group-id-chip,.episode-chip){white-space:normal}
-#results .empty{grid-column:1/-1}
+:is(#results,#actor_video_results) .empty{grid-column:1/-1}
 @media(min-width:960px){
-  #results,.dir-grid{--library-columns:4}
+  :is(#results,#actor_video_results),.dir-grid{--library-columns:4}
   #dir_grid_container{--library-columns:5}
   body{--gutter:16px}
   body:has(.desk-nav){font-family:"DM Sans",system-ui,sans-serif}
