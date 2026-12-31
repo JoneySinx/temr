@@ -216,10 +216,24 @@ button:is(.btn-edit,.btn-del,.episode-edit,.show-group-btn){
  background:var(--action-bg);color:#fff;border:1px solid #ffffff70;
  font-style:normal;text-shadow:0 1px 2px #0004;transition:filter .15s,transform .1s
 }
-.poster-admin button:is(.btn-edit,.btn-del,.show-group-btn){border-radius:9px;box-shadow:0 2px 5px #0003}
 button:is(.btn-edit,.btn-del,.episode-edit,.show-group-btn):enabled:is(:hover,:focus-visible){filter:brightness(.88)}
 button:is(.btn-edit,.btn-del,.episode-edit,.show-group-btn):focus-visible{outline:2px solid #fff;outline-offset:1px;box-shadow:0 0 0 4px #111}
 button:is(.btn-edit,.btn-del,.episode-edit):enabled:active{transform:scale(.97);filter:brightness(.78)}
+/* Raised thumbnail controls. Keep the centered Show Group transform intact. */
+:is(.poster-box,.mini-playlist-actions) button:is(.btn-edit,.btn-del,.show-group-btn){
+ --rim:color-mix(in srgb,var(--action-bg) 58%,black);
+ border-radius:9px;
+ background-image:linear-gradient(#ffffff38,transparent 48%,#0002);
+ box-shadow:inset 0 1px 1px #fff7,0 3px 0 var(--rim,#222),0 5px 6px #0006;
+ text-shadow:0 1px 2px #0008;
+ transition:box-shadow .09s,translate .09s,filter .12s
+}
+:is(.poster-box,.mini-playlist-actions) button:is(.btn-edit,.btn-del,.show-group-btn):enabled:active{
+ translate:0 2px;
+ box-shadow:inset 0 2px 3px #0004,0 1px 0 var(--rim,#222),0 2px 3px #0004;
+ filter:brightness(.92)
+}
+
 
 
 
