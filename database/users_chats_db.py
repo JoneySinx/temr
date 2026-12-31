@@ -1,0 +1,410 @@
+import re
+from pymongo.errors import DuplicateKeyError
+import asyncio
+import logging
+import hashlib
+import hmac
+import secrets
+import time
+import weakref
+from datetime import datetime, timedelta, timezone
+from pymongo import ReturnDocument
+from zoneinfo import ZoneInfo
+from pymongo import AsyncMongoClient
+from info import (DATABASE_URL, DATABASE_NAME, FILE_CAPTION,
+                  SPELL_CHECK, PROTECT_CONTENT, AUTO_DELETE, TIME_ZONE)
+
+logger = logging.getLogger(__name__)
+
+def get_local_now():
+    tz = ZoneInfo(TIME_ZONE)
+    return datetime.now(tz)
+
+PASSWORD_ITERATIONS = 600_000
+_PASSWORD_GATES = weakref.WeakKeyDictionary()
+
+
+def hash_password(password):
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), bytes.fromhex(salt), PASSWORD_ITERATIONS).hex()
+    return f'pbkdf2_sha256${PASSWORD_ITERATIONS}${salt}${digest}'
+
+
+def verify_password(password, stored):
+    if not isinstance(password, str) or not isinstance(stored, str):
+        return False
+    if '$' not in stored:
+        try:
+            return hmac.compare_digest(hashlib.sha256(password.encode('utf-8')).hexdigest(), stored)
+        except TypeError:
+            return False
+    try:
+        algorithm, rounds, salt, digest = stored.split('$')
+        rounds = int(rounds)
+        if (algorithm != 'pbkdf2_sha256' or not 1 <= rounds <= 2_000_000
+                or len(salt) != 32 or len(digest) != 64):
+            return False
+        computed = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), bytes.fromhex(salt), rounds).hex()
+        return hmac.compare_digest(computed, digest)
+    except (ValueError, TypeError):
+        return False
+
+
+async def _password_work(func, *args):
+    loop = asyncio.get_running_loop()
+    gate = _PASSWORD_GATES.get(loop)
+    if gate is None:
+        gate = _PASSWORD_GATES[loop] = asyncio.Semaphore(2)
+    async with gate:
+        return await asyncio.to_thread(func, *args)
+
+OTP_TTL = 600
+OTP_MAX_TRIES = 5
+OTP_MAX_SENDS = 3
+
+
+class OTPRateLimited(Exception):
+    pass
+
+
+def email_filter(email):
+    # Legacy accounts may contain mixed case and surrounding spaces.
+    return {"$regex": r"^\s*" + re.escape(email.strip()) + r"\s*$", "$options": "i"}
+
+
+class WebAuthDB:
+    def __init__(self, db):
+        self.col = db["web_users"]
+        self.sessions = db["web_sessions"]
+
+    async def create_user(self, tg_id, email, password):
+        email = email.strip().lower()
+        if await self.col.find_one({"$or": [{"tg_id": tg_id}, {"email": email_filter(email)}]}, {"_id": 1}):
+            return False, "Telegram ID or Email already registered!"
+
+        user_data = {
+            "tg_id": tg_id,
+            "email": email,
+            "password": await _password_work(hash_password, password),
+            "joined_date": get_local_now()
+        }
+        try:
+            await self.col.insert_one(user_data)
+        except DuplicateKeyError:
+            return False, "Telegram ID or Email already registered!"
+        return True, "Account Created Successfully!"
+
+    async def verify_login(self, email, password):
+        if not isinstance(email, str) or not isinstance(password, str):
+            return None
+        user = await self.col.find_one({"email": email_filter(email)})
+        if not user or not await _password_work(verify_password, password, user.get("password")):
+            return None
+        old_hash = user["password"]
+        if '$' not in old_hash:
+            new_hash = await _password_work(hash_password, password)
+            result = await self.col.update_one(
+                {"_id": user["_id"], "password": old_hash}, {"$set": {"password": new_hash}}
+            )
+            if not result.matched_count:
+                user = await self.col.find_one({"_id": user["_id"], "email": user["email"]})
+                if not user or not await _password_work(verify_password, password, user.get("password")):
+                    return None
+            else:
+                user["password"] = new_hash
+        return user
+
+    async def generate_otp(self, tg_id):
+        for _ in range(12):
+            user = await self.col.find_one({"tg_id": tg_id}, {"otp_win": 1, "otp_sends": 1})
+            if not user:
+                return None
+            now = time.time()
+            win, sends = user.get("otp_win", 0), user.get("otp_sends", 0)
+            if now - win > OTP_TTL:
+                win, sends = now, 0
+            if sends >= OTP_MAX_SENDS:
+                raise OTPRateLimited()
+            otp = str(secrets.randbelow(900000) + 100000)
+            condition = {"_id": user["_id"]}
+            for field in ("otp_win", "otp_sends"):
+                condition[field] = user[field] if field in user else {"$exists": False}
+            result = await self.col.update_one(condition, {
+                "$set": {"otp": otp, "otp_exp": now + OTP_TTL, "otp_tries": 0,
+                         "otp_win": win, "otp_sends": sends + 1},
+                "$unset": {"otp_expiry": ""}})
+            if result.matched_count:
+                return otp
+        raise OTPRateLimited()
+
+    async def verify_otp_and_reset(self, tg_id, otp, new_password):
+        otp = str(otp or "").strip()
+        if not otp or not new_password:
+            return False
+        user = await self.col.find_one_and_update(
+            {"tg_id": tg_id, "otp": {"$exists": True}},
+            {"$inc": {"otp_tries": 1}},
+            projection={"otp": 1, "otp_exp": 1, "otp_tries": 1},
+            return_document=ReturnDocument.AFTER)
+        if not user:
+            return False
+        clear = {"$unset": {"otp": "", "otp_exp": "", "otp_tries": "", "otp_expiry": ""}}
+        current_otp = {"tg_id": tg_id, "otp": user.get("otp"), "otp_exp": user.get("otp_exp")}
+        if user.get("otp_exp", 0) <= time.time() or user.get("otp_tries", 0) > OTP_MAX_TRIES:
+            await self.col.update_one(current_otp, clear)
+            return False
+        if not hmac.compare_digest(str(user.get("otp", "")).encode(), otp.encode()):
+            if user.get("otp_tries", 0) >= OTP_MAX_TRIES:
+                await self.col.update_one(current_otp, clear)
+            return False
+        new_hash = await _password_work(hash_password, new_password)
+        result = await self.col.update_one(
+            {"tg_id": tg_id, "otp": user.get("otp"),
+             "otp_exp": {"$eq": user.get("otp_exp"), "$gt": time.time()},
+             "otp_tries": {"$lte": OTP_MAX_TRIES}},
+            {"$set": {"password": new_hash}, **clear})
+        return bool(result.matched_count)
+
+    async def create_session(self, sid, tg_id, expiry):
+        await self.sessions.replace_one(
+            {"_id": sid},
+            {"_id": sid, "tg_id": tg_id, "expiry": expiry,
+             "expire_at": datetime.fromtimestamp(expiry, tz=timezone.utc)},
+            upsert=True)
+
+    async def get_session(self, sid):
+        d = await self.sessions.find_one({"_id": sid}, {"tg_id": 1, "expiry": 1})
+        if d and d.get("expiry", 0) > time.time():
+            return {"tg_id": d["tg_id"], "expiry": d["expiry"]}
+        return None
+
+    async def delete_session(self, sid):
+        await self.sessions.delete_one({"_id": sid})
+
+    async def delete_user_sessions(self, tg_id):
+        await self.sessions.delete_many({"tg_id": tg_id})
+
+
+class Database:
+    def __init__(self):
+        self.client = AsyncMongoClient(
+            DATABASE_URL,
+            minPoolSize=2,
+            maxPoolSize=15,
+            maxIdleTimeMS=300000,
+            waitQueueTimeoutMS=10000,
+            serverSelectionTimeoutMS=5000
+        )
+        self.db = self.client[DATABASE_NAME]
+
+        self.users, self.groups = self.db.Users, self.db.Groups
+        self.settings = self.db.Settings
+        self.delete_queue = self.db.AutoDeleteQueue
+
+    async def _ensure_indexes(self):
+        for col in [self.users, self.groups, self.settings]:
+            try:
+                await col.create_index("id", unique=True)
+            except Exception as e:
+                logger.warning(f"Index warn: {e}")
+
+        try:
+            web_users = self.db["web_users"]
+            await web_users.create_index("tg_id", unique=True)
+            await web_users.create_index("email", unique=True)
+            logger.info("✅ Web Auth unique indexes (tg_id, email) initialized successfully.")
+            web_sessions = self.db["web_sessions"]
+            await web_sessions.create_index("expire_at", expireAfterSeconds=0)
+            await web_sessions.create_index("tg_id")
+        except Exception as e:
+            if "already exists" not in str(e):
+                logger.warning(f"Web Auth Index warn: {e}")
+
+        try:
+            await self.delete_queue.drop_index("id_1")
+            logger.info("🗑️ Old defective unique index 'id_1' dropped from AutoDeleteQueue.")
+        except Exception:
+            pass
+
+        try:
+            await self.delete_queue.create_index([("delete_at", 1)])
+        except: pass
+
+    df_set = {"file_secure": PROTECT_CONTENT, "spell_check": SPELL_CHECK, "auto_delete": AUTO_DELETE, "caption": FILE_CAPTION, "search_enabled": True, "blacklist": [], "dlink": {}, "notes": {}}
+
+    df_ban = {"is_banned": False, "ban_reason": ""}
+    df_chat = {"is_disabled": False, "reason": ""}
+
+    async def add_user(self, uid, name):
+        await self.users.update_one({"id": int(uid)}, {"$set": {"name": name}, "$setOnInsert": {"ban_status": self.df_ban}}, upsert=True)
+
+    async def is_user_exist(self, uid):
+        return bool(await self.users.find_one({"id": int(uid)}, {"_id": 1}))
+
+    async def total_users_count(self):
+        return await self.users.count_documents({})
+
+
+    async def add_chat(self, gid, title):
+        await self.groups.update_one({"id": int(gid)}, {"$set": {"title": title}, "$setOnInsert": {"settings": self.df_set, "chat_status": self.df_chat}}, upsert=True)
+
+    async def get_chat(self, gid):
+        return (await self.groups.find_one({"id": int(gid)}, {"chat_status": 1}) or {}).get("chat_status", None)
+
+    async def total_chat_count(self):
+        return await self.groups.count_documents({})
+
+    async def update_group_setting(self, gid, key, value=None):
+        """Set one switch or atomically invert its persisted value."""
+        if key not in ("search_enabled", "auto_delete", "spell_check"):
+            raise ValueError("Invalid group switch")
+        field = "settings." + key
+        if value is None:
+            current = {"$ifNull": ["$" + field, self.df_set[key]]}
+            update = [{"$set": {field: {"$eq": [current, False]}}}]
+        elif isinstance(value, bool):
+            update = {"$set": {field: value}}
+        else:
+            raise ValueError("Expected a boolean")
+        row = await self.groups.find_one_and_update(
+            {"id": int(gid)}, update, projection={"settings": 1},
+            upsert=True, return_document=ReturnDocument.AFTER)
+        return {**self.df_set, **row["settings"]}
+
+    async def get_settings(self, gid):
+        return {**self.df_set, **((await self.groups.find_one({"id": int(gid)}, {"settings": 1})) or {}).get("settings", {})}
+
+    async def get_send_all_enabled(self):
+        doc = await self.settings.find_one({"id": "send_all_enabled"}, {"value": 1})
+        return True if not doc else bool(doc.get("value", True))
+
+    async def set_send_all_enabled(self, enabled):
+        await self.settings.update_one(
+            {"id": "send_all_enabled"},
+            {"$set": {"value": bool(enabled)}},
+            upsert=True,
+        )
+
+    SEARCH_MODES = ("master", "primary", "cloud", "archive", "all")
+
+    async def get_search_mode(self):
+        doc = await self.settings.find_one({"id": "search_mode"}, {"value": 1})
+        val = str((doc or {}).get("value") or "").strip().lower()
+        return val if val in self.SEARCH_MODES else "master"
+
+    async def set_search_mode(self, mode):
+        mode = str(mode or "").strip().lower()
+        if mode not in self.SEARCH_MODES:
+            raise ValueError(f"Invalid search mode: {mode}")
+        await self.settings.update_one(
+            {"id": "search_mode"},
+            {"$set": {"value": mode}},
+            upsert=True,
+        )
+
+    async def get_stream_secret(self):
+        secret = secrets.token_urlsafe(32)
+        doc = await self.settings.find_one_and_update(
+            {"id": "stream_secret"},
+            {"$setOnInsert": {"value": secret}},
+            upsert=True, return_document=ReturnDocument.AFTER,
+        )
+        return doc["value"]
+
+    async def get_banned(self):
+        banned_users = [u["id"] async for u in self.users.find({"ban_status.is_banned": True}, {"id": 1})]
+        banned_groups = [g["id"] async for g in self.groups.find({"chat_status.is_disabled": True}, {"id": 1})]
+        return banned_users, banned_groups
+
+    async def add_to_delete_queue(self, chat_id, message_id, delay_seconds):
+        if not chat_id or not message_id:
+            return False
+
+        delete_at = get_local_now().astimezone(timezone.utc) + timedelta(seconds=delay_seconds)
+
+        task_id = f"{int(chat_id)}_{int(message_id)}"
+
+        await self.delete_queue.update_one(
+            {"_id": task_id},
+            {
+                "$set": {
+                    "_id": task_id,
+                    "chat_id": int(chat_id),
+                    "message_id": int(message_id),
+                    "delete_at": delete_at
+                }
+            },
+            upsert=True
+        )
+
+    async def get_expired_delete_tasks(self):
+        now = get_local_now()
+        return self.delete_queue.find({"delete_at": {"$lte": now}}).sort("delete_at", 1).limit(100)
+
+    async def remove_from_delete_queue(self, chat_id, message_id):
+        task_id = f"{int(chat_id)}_{int(message_id)}"
+        await self.delete_queue.delete_one({"_id": task_id})
+
+    @staticmethod
+    def _bot_session_doc_id(bot_token: str) -> str:
+        digest = hashlib.sha256((bot_token or "").encode("utf-8")).hexdigest()[:16]
+        return f"tg_bot_session:{digest}"
+
+    async def get_bot_session(self, bot_token: str) -> str:
+        try:
+            doc = await self.settings.find_one({"id": self._bot_session_doc_id(bot_token)})
+            val = (doc or {}).get("session_string") or ""
+            return val if isinstance(val, str) else ""
+        except Exception as e:
+            logger.warning(f"Could not read saved Telegram session from DB: {e}")
+            return ""
+
+    async def save_bot_session(self, bot_token: str, session_string: str) -> bool:
+        if not session_string:
+            return False
+        try:
+            await self.settings.update_one(
+                {"id": self._bot_session_doc_id(bot_token)},
+                {"$set": {"session_string": session_string, "updated_at": get_local_now()}},
+                upsert=True,
+            )
+            return True
+        except Exception as e:
+            logger.warning(f"Could not save Telegram session to DB: {e}")
+            return False
+
+    async def delete_bot_session(self, bot_token: str) -> None:
+        try:
+            await self.settings.delete_one({"id": self._bot_session_doc_id(bot_token)})
+        except Exception:
+            pass
+
+    async def track_video_play(self):
+        try:
+            await self.settings.update_one(
+                {"id": "global_stream_stats"},
+                {"$inc": {"total_web_plays": 1}},
+                upsert=True
+            )
+            return True
+        except Exception as e:
+            logger.error(f"Error in track_video_play pipeline: {e}")
+            return False
+
+    async def get_today_logged_in_users_count(self):
+        try:
+            now = get_local_now()
+            midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            # web_users has one document per Telegram ID. An active session
+            # can predate today and is not itself a login event.
+            return await self.db["web_users"].count_documents({
+                "last_login": {"$gte": midnight.astimezone(timezone.utc),
+                               "$lte": now.astimezone(timezone.utc)},
+                "tg_id": {"$ne": None},
+            })
+        except Exception as e:
+            logger.error(f"Error counting logged in users: {e}")
+            return 0
+
+db = Database()
+web_db = WebAuthDB(db.db)

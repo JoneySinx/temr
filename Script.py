@@ -1,0 +1,99 @@
+from pathlib import Path
+
+class script(object):
+
+    START_TXT = """<blockquote><b><i>Hey {}, {}</i></b></blockquote>
+<blockquote><b><i>I am a powerful & smart auto filter bot! I can provide movies and series with direct stream & download links. 🚀</i></b></blockquote>
+
+🍿 <b><u>My Main Features:</u></b>
+
+<blockquote><b><i>Smart Auto Filter In Chat Groups</i></b></blockquote>
+<blockquote><b><i>📱 Advanced Mini App Cinematic Search</i></b></blockquote>
+<blockquote><b><i>🎬 In-Built Player With Double-Tap Skip</i></b></blockquote>
+<blockquote><b><i>⚡ Superfast Direct Download Links</i></b></blockquote>
+<blockquote><b><i>🛡️ Auto Delete Queue (Restart Proof)</i></b></blockquote>"""
+
+    STATUS_TXT = """<b>👥 <u>Network Dynamics:</u></b>
+<blockquote><b>🤵 Users:</b> <code>{}</code>
+<b>🏘️ Groups:</b> <code>{}</code></blockquote>
+
+<b>🗄️ <u>Data Centre (Total: {}):</u></b>
+<blockquote><b>🟢 Primary:</b> <code>{}</code> (🖼️ <code>{}</code>)
+<b>🔵 Cloud:</b> <code>{}</code> (🖼️ <code>{}</code>)
+<b>🟠 Archive:</b> <code>{}</code> (🖼️ <code>{}</code>)
+<b>🌟 Master:</b> <code>{}</code> (🖼️ <code>{}</code>)</blockquote>
+
+<b>🗑️ <u>Recycle Bin</u></b>
+<blockquote><b>Deleted files:</b> <code>{}</code></blockquote>
+
+<b>🗂️ <u>Universal Directory (Total: {}):</u></b>
+<blockquote><b>🎭 Actors:</b> <code>{}</code>
+<b>📱 Apps:</b> <code>{}</code>
+<b>🌐 Websites:</b> <code>{}</code></blockquote>
+
+<b>📝 <u>Posts CMS (Total: {}):</u></b>
+<blockquote><b>🎬 Movies:</b> <code>{}</code>
+<b>📺 Web Series:</b> <code>{}</code>
+<b>📱 App Video:</b> <code>{}</code>
+<b>🔞 Porn:</b> <code>{}</code></blockquote>
+
+<b>⚙️ <u>Engine Metrics:</u></b>
+<blockquote><b>🖼️ Global Thumbs:</b> <code>{}</code>
+<b>⏱️ Uptime:</b> <code>{}</code></blockquote>"""
+
+
+    NEW_GROUP_TXT = """<b>#NewGroup 👥\n\n• Title: {}\n• ID: <code>{}</code>\n• Username: {}\n• Total Members: <code>{}</code></b>"""
+
+    NEW_USER_TXT = """<b>#NewUser 👤\n\n• Name: {}\n• ID: <code>{}</code></b>"""
+
+    NOT_FILE_TXT = """<b>❌ Hey {}, "{}" is not found in my database. 
+
+💡 <u>Please Check:</u>
+» Spelling should be correct (check Google)
+» Search with movie name only (remove things like 4k, Bluray, Season, Year)</b>"""
+
+    FILE_CAPTION = """<b>{file_name}</b>"""
+
+
+    HELP_TXT = """<blockquote><b>👋 Hello {},</b></blockquote>
+
+<b>Fast. Smart. Powerful.
+
+Choose a category below. 👇</b>"""
+
+    ADMIN_COMMAND_TXT = """<blockquote><b>👑 <u>Bot Admin Commands:</u> 👇</b></blockquote>
+
+• /stats - Database stats
+• /delete - Delete file
+• /delete_all - Clear collection
+{repair_command}• /restart - Restart bot
+• /sendAll on|off - Toggle Send All group buttons
+• /mode - Choose search collection (Master/Primary/Cloud/Archive/All)
+• /sync_master - Backfill Master from Primary/Cloud/Archive
+
+<blockquote><b>🛠️ <u>Bot Maintenance:</u> 👇</b></blockquote>
+
+• /check_db - Primary → cloud migration check
+• /cancel - Cancel a running /check_db
+
+<blockquote><b>⚙️ <u>Group Commands:</u> 👇</b></blockquote>
+
+• /search - Auto Filter
+• /settings - Group settings""".replace(
+        "{repair_command}",
+        "• /repair_library - Repair new files or retry previous failures\n"
+        if (Path(__file__).parent / "plugins" / "temp" / "repair_library_TEMP.py").is_file() else "",
+    )
+
+    COMMON_COMMAND_TXT = """<blockquote><b>👨‍💻 <u>Common Commands:</u> 👇</b></blockquote>
+
+• /start - Main menu
+• /id - User & Chat ID
+• /link - Public watch and download link for replied media (24 hours)
+• /link 30m, /link 12h, /link 3d - Custom expiry
+• /link 0 - No expiry. Anyone with the link can access this file."""
+
+    LOG_INDEX_TXT = """📊 <b>#Indexing_Report</b>
+📢 <b>{title}</b> · <code>{chat_id}</code>
+
+{report}"""
