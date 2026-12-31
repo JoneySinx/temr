@@ -75,6 +75,24 @@ GROUP_CARD_CSS = """
 .grp-open-title{flex:0 1 auto;width:fit-content;max-width:100%;padding:0;border:0;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}
 .grp-card.open .grp-open-title{color:var(--brand-ink);font-weight:700;background:rgba(var(--accent-rgb),.14);border-left:3px solid var(--accent);padding:4px 10px;border-radius:6px}
 body.light .grp-card.open .grp-open-title{color:var(--accent);background:rgba(var(--accent-rgb),.09);border-left-color:var(--accent)}
+@media (forced-colors:none){
+  .grp-card.open .grp-open-title{
+    --title-edge:#100e16;--title-shadow:rgba(0,0,0,.48);--title-shine:rgba(255,255,255,.22);
+    box-shadow:inset 0 1px 0 var(--title-shine),inset 0 -1px 2px rgba(0,0,0,.12),
+      0 3px 0 var(--title-edge),0 5px 7px var(--title-shadow)
+  }
+  .light .grp-card.open .grp-open-title{
+    --title-edge:#dfbabb;--title-shadow:rgba(50,24,36,.2);--title-shine:#fff
+  }
+  .light .grp-card.subgroup-row.open>.grp-openhead .grp-open-title{--title-edge:#b3c7df}
+  .grp-card.open .grp-open-title:active{
+    transform:translateY(2px);
+    box-shadow:inset 0 1px 3px var(--title-shadow),0 1px 0 var(--title-edge)
+  }
+}
+@media (prefers-reduced-motion:no-preference){
+  .grp-card.open .grp-open-title{transition:transform .12s ease,box-shadow .12s ease}
+}
 .grp-open-title:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .grp-card.grp-active .grp-master .poster-admin{opacity:1;visibility:visible;transform:translateY(0);pointer-events:all}
 .grp-title{cursor:pointer}
