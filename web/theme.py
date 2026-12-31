@@ -56,12 +56,17 @@ html.light, body.light {
   --ink:#ddd;--wash:#242424;--day:#444;--tint:#efefef;
   display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;max-width:100%;
   border:1px solid transparent;border-color:color-mix(in srgb,currentColor 28%,transparent);
-  background:var(--wash);color:var(--ink);border-radius:6px;padding:3px 6px;
+  background-color:var(--wash);color:var(--ink);border-radius:6px;
+  background-image:linear-gradient(#ffffff26,transparent 50%,#0000000d);
+  box-shadow:inset 0 1px 0 #ffffff42,0 2px 0 var(--chip-edge,#0007),0 3px 4px #0004;padding:3px 6px;
   font-size:10px;line-height:1.35;font-weight:700;font-variant-numeric:tabular-nums;
   text-shadow:none;white-space:normal;overflow-wrap:anywhere}
-.light .media-chip{background:var(--tint);color:var(--day)}
+.light .media-chip{background-color:var(--tint);color:var(--day);--chip-edge:#0004}
 .media-chip i{font-style:normal}
-.media-chip:is(.group-id-chip,[data-tone=gold],.archive){--ink:var(--source-archive);--wash:#39290f;--day:#824500;--tint:#fff2ce}
+.media-chip.group-id-chip:not(.pending){
+  background:linear-gradient(#ff4047,#cf0017 54%,#ac0013);
+  color:#fff;--chip-edge:#78000e;text-shadow:0 1px 2px #65000b}
+.media-chip:is([data-tone=gold],.archive){--ink:var(--source-archive);--wash:#39290f;--day:#824500;--tint:#fff2ce}
 .media-chip.grp-badge{--ink:var(--brand-label);--wash:#411923;--day:var(--brand-label);--tint:#ffe5ec}
 .media-chip:is(.grp-file-count,.size-chip,[data-tone=blue],.cloud){--ink:var(--source-cloud);--wash:#102d49;--day:#11519d;--tint:#e0efff}
 .media-chip[data-tone=violet]{--ink:#d6b4ff;--wash:#301d4b;--day:#7020ac;--tint:#f1e5ff}
