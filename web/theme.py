@@ -188,9 +188,16 @@ html.light, body.light {
 .search-box .search-wrap:focus-within:before{background:var(--accent)}
 @media(max-width:359px){.search-box .search-wrap:before{display:none}}
 
-/* The active choice uses the same red mark on every surface. */
+/* Keep each option's stripe stable when the selection changes. */
 :where(.cdd-item,.cat-cdd-opt,.ci,.yx-option){--stripe:var(--border)}
-:is(.cdd-item.selected,.cat-cdd-opt.selected,.ci.sel,.yx-option[aria-pressed=true]){--stripe:var(--accent)}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option)[data-val="all" i]{--stripe:var(--accent)}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):is([data-val="primary"],[data-val="App Video"]){--stripe:#43ad52}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):is([data-val="cloud"],[data-val="Movies"],[data-val="none"]){--stripe:#3085ef}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):is([data-val="archive"],[data-val="app"],[data-val="__needs_details"]){--stripe:#f59017}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):is([data-val="actor"],[data-val="Web Series"],[data-val="group"]){--stripe:#9059ed}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):is([data-val="website"],[data-val="Uncategorized"],[data-val="single"]){--stripe:#0eb3ad}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option)[data-val="Porn"]{--stripe:#e64b96}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option)[data-val="tg"]{--stripe:var(--accent)}
 body :is(.cdd-menu,.cat-cdd-menu,.cm){padding:4px;border-radius:12px}
 body :is(.cdd-menu,.cat-cdd-menu,.cm) :is(.cdd-item,.cat-cdd-opt,.ci){
  position:relative;box-sizing:border-box;min-height:40px;padding:9px 21px 9px 11px;
