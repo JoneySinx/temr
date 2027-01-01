@@ -640,12 +640,12 @@ function gmChipsHtml(){
     }).join('');
 }
 function gmActorRender(){var box=document.getElementById('gmActorChips');if(box)box.innerHTML=gmChipsHtml();}
-function gmActorAdd(name){
+function gmActorAdd(name,refocus=true){
     name=(name||'').trim();if(!name)return;
     var low=name.toLowerCase();
     if(GM.actors.some(function(a){return a.toLowerCase()===low;}))return;
     GM.actors.push(name);gmActorRender();
-    var i=document.getElementById('gmActorInput');if(i){i.value='';i.focus();}
+    var i=document.getElementById('gmActorInput');if(i){i.value='';if(refocus)i.focus();}
 }
 function gmActorRemove(i){GM.actors.splice(i,1);gmActorRender();}
 function gmActorPick(el){gmActorAdd(el.getAttribute('data-name'));gmSuggestHide();}
@@ -917,7 +917,7 @@ function openGroupModal(o){
     h+='<div class="gm-body"><div class="gm-label">Group name</div><input class="gm-input" id="gmName" value="'+esc(o.name||'')+'" placeholder="e.g. The Last Story">';
     h+='<div class="gm-label">Actors</div>'+
        '<div class="gm-chips" id="gmActorChips">'+gmChipsHtml()+'</div>'+
-       '<div class="gm-actor-wrap"><input class="gm-input" id="gmActorInput" autocomplete="off" placeholder="Type an actor name, Enter to add..." oninput="gmActorSuggestDebounced()" onkeydown="gmActorKey(event)" onblur="setTimeout(gmSuggestHide,180)">'+
+       '<div class="gm-actor-wrap"><input class="gm-input" id="gmActorInput" autocomplete="off" placeholder="Type a name, press Enter to add more..." oninput="gmActorSuggestDebounced()" onkeydown="gmActorKey(event)" onblur="setTimeout(gmSuggestHide,180)">'+
        '<div class="gm-suggest" id="gmActorSuggest" hidden></div></div>'+
        '<div class="gm-label">Search tags / caption</div>'+
        '<input class="gm-input" id="gmCaption" value="'+esc(GM.caption||'')+'" placeholder="romantic, 2019, dual audio...">';
@@ -1159,6 +1159,11 @@ async function saveGroupModal(){
     }:{};
     if(GM.type==='quality'&&!joining){
         episodes.quality_labels=GM.files.filter(f=>f.qualityEdited).map(f=>({id:f.file_id,label:f.quality_custom_label.trim()}));
+    }
+    // Save the typed name even if the mobile keyboard never sent Enter.
+    if(!joining){
+        var actorInput=document.getElementById('gmActorInput');
+        if(actorInput)gmActorAdd(actorInput.value,false);
     }
     gmSaveInProgress=true;gmSetBusy(true);btn.textContent='Saving...';
     var savedAny=false,gid=GM.gid,num=GM.num,tm=GM.thumbMode,blob=null;
