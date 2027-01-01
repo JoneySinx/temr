@@ -1,6 +1,24 @@
 PLAYER_CSS = r'''
 .inline-player-backdrop{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.78);backdrop-filter:blur(10px)}
 .inline-player-backdrop[hidden]{display:none}
+/* Reveal the center first without stretching video or reflowing controls. */
+@media (prefers-reduced-motion:no-preference){
+  .inline-player-backdrop:not([hidden]){
+    animation:playerDim 180ms ease-out;
+  }
+  .inline-player-backdrop:not([hidden]) > .inline-player-card{
+    animation:playerExpand 380ms cubic-bezier(.22,.65,.32,1);
+  }
+}
+@keyframes playerDim{
+  from{opacity:0}
+  to{opacity:1}
+}
+@keyframes playerExpand{
+  0%{clip-path:inset(18% 32% round 16px);opacity:0}
+  32%{clip-path:inset(0 32% round 16px);opacity:1}
+  100%{clip-path:inset(0 0 round 14px);opacity:1}
+}
 .inline-player-card{width:min(100%,690px);max-height:calc(100dvh - 36px);overflow:auto;background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:0 24px 80px rgba(0,0,0,.62)}
 .inline-player-card.watch-card{width:100%;max-height:none;overflow:hidden}
 body.light .inline-player-card,html.light .inline-player-card{box-shadow:0 24px 70px rgba(15,23,42,.22)}
