@@ -294,7 +294,16 @@ WEB_SKIN = r'''
   box-shadow:inset 0 2px 4px rgba(0,0,0,.16),0 1px 0 rgba(255,255,255,.22);
 }
 #results :is(.file-card,.grp-card):not(.sel){border-radius:12px;box-shadow:none}
-#results :is(.fc-name,.grp-title){font-size:15px;font-weight:700;letter-spacing:-.015em}
+#results :is(.fc-name,.grp-title){
+  font-size:15px;font-weight:700;letter-spacing:-.015em;
+  text-shadow:0 1px 0 #9296a1,0 2px 0 #535866,0 3px 3px #0009;
+}
+.light #results :is(.fc-name,.grp-title){
+  text-shadow:0 1px 0 #aaaeb6,0 2px 0 #d4d6db,0 3px 3px #14182430;
+}
+@media(forced-colors:active){
+  #results :is(.fc-name,.grp-title){text-shadow:none!important}
+}
 #results.mode-none .file-card:has(>.fc-text-info)>.fc-body{order:-1;padding:13px 13px 4px;flex:none}
 #results.mode-none .fc-text-info{padding:5px 13px 13px;margin:0}
 #results.mode-none :is(.fc-name,.grp-title-button):before{
