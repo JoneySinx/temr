@@ -279,18 +279,29 @@ WEB_SKIN = r'''
 @media(max-width:610px){
   .list-search .s-row-2:has(>button+button) .cdd-wrap{flex-basis:calc(50% - 5px)}
 }
-.search-box :is(.search-wrap,.cdd-wrap){min-height:42px;border-radius:8px}
+body .search-box :is(.search-wrap,.cdd-wrap),
+body .search-box.catalog-search :is(.search-wrap,.cdd-wrap),
+.catalog-head .catalog-actions a{
+  min-height:42px;border-radius:8px;box-sizing:border-box;
+}
+.catalog-head .catalog-actions a{display:inline-flex;align-items:center}
+body .search-box.catalog-search :is(.search-wrap,.cdd-wrap){background-color:var(--bg3)}
+body .search-box.catalog-search .search-wrap:not(:focus-within){border-color:var(--border)}
 /* Keep menus anchored while the button face sinks on press. */
-.search-box.home-search-panel .cdd-wrap{
+body .search-box .cdd-wrap,
+body .search-box.catalog-search .cdd-wrap,
+.catalog-head .catalog-actions a{
   --rim:rgba(0,0,0,.24);
   background-image:linear-gradient(rgba(255,255,255,.13),transparent 52%,rgba(0,0,0,.07));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.36),0 3px 0 var(--rim),0 5px 8px rgba(0,0,0,.15);
 }
-.search-box.home-search-panel .cdd-wrap.gf-wrap{--rim:#990c20}
-.search-box.home-search-panel .cdd-wrap:is(:active,:has(>.cdd-btn[aria-expanded="true"])){
+body .search-box .cdd-wrap.gf-wrap,
+.catalog-head .catalog-actions a.primary{--rim:#990c20}
+body .search-box .cdd-wrap:is(:active,:has(>button[aria-expanded="true"])),
+.catalog-head .catalog-actions a:active{
   box-shadow:inset 0 2px 4px rgba(0,0,0,.22),0 1px 0 var(--rim);
 }
-.home-search-panel .search-wrap:not(:focus-within){
+.search-box .search-wrap:not(:focus-within){
   box-shadow:inset 0 2px 4px rgba(0,0,0,.16),0 1px 0 rgba(255,255,255,.22);
 }
 #results :is(.file-card,.grp-card):not(.sel){border-radius:12px;box-shadow:none}
