@@ -10,6 +10,20 @@ PLAYER_CSS = r'''
     animation:playerExpand 380ms cubic-bezier(.22,.65,.32,1);
   }
 }
+@keyframes playerExit{
+  to{opacity:0}
+}
+@keyframes playerCollapse{
+  0%{clip-path:inset(0 round 14px)}
+  68%{clip-path:inset(0 32% round 16px)}
+  100%{clip-path:inset(18% 32% round 16px)}
+}
+.inline-player-backdrop.is-closing:not([hidden]){
+  animation:playerExit 240ms ease-in both;
+}
+.inline-player-backdrop.is-closing:not([hidden]) > .inline-player-card{
+  animation:playerCollapse 240ms ease-in-out both;
+}
 @keyframes playerDim{
   from{opacity:0}
   to{opacity:1}
@@ -141,6 +155,9 @@ function inlinePlayerHeaders(extra){
     }
     return headers;
 }
+function playerMotionEnabled(){
+    return window.matchMedia && window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
+}
 function closeInlinePlayer(){
     var modal=document.getElementById('inlinePlayer'), video=document.getElementById('inlinePlayerVideo');
     if(inlinePlayerWatch){
@@ -180,18 +197,25 @@ function closeInlinePlayer(){
         },1200);
         return;
     }
-    if(!modal||modal.hidden)return;
+    if(!modal||modal.hidden||modal.inert)return;
     ++inlinePlayerRequest;
     if(inlinePlayerAbort){inlinePlayerAbort.abort();inlinePlayerAbort=null;}
-    modal.hidden=true;document.body.style.overflow=inlinePlayerOverflow;
     inlinePlayerFileId='';inlinePlayerSwitches=null;inlinePlayerEpisode='';
-    var switcher=document.getElementById('inlinePlayerSwitcher');
-    if(switcher){switcher.hidden=true;switcher.textContent='';}
-    if(video){
-        video.pause();video.removeAttribute('src');
-        video.load();
+    if(video)video.pause();
+    function finishClose(){
+        modal.hidden=true;
+        modal.inert=false;
+        modal.classList.remove('is-closing');
+        document.body.style.overflow=inlinePlayerOverflow;
+        var switcher=document.getElementById('inlinePlayerSwitcher');
+        if(switcher){switcher.hidden=true;switcher.textContent='';}
+        if(video){video.removeAttribute('src');video.load();}
+        if(inlinePlayerPreviousFocus&&inlinePlayerPreviousFocus.isConnected)inlinePlayerPreviousFocus.focus();
     }
-    if(inlinePlayerPreviousFocus&&inlinePlayerPreviousFocus.isConnected)inlinePlayerPreviousFocus.focus();
+    if(!playerMotionEnabled()){finishClose();return;}
+    modal.inert=true;
+    modal.classList.add('is-closing');
+    inlinePlayerCloseTimer=setTimeout(finishClose,240);
 }
 function inlinePlayerStreamUrl(download){
     if(!download)return '';
@@ -389,7 +413,15 @@ function inlinePlayerPaintSwitches(){
     if(group.truncated){var note=document.createElement('div');note.className='inline-player-switch-note';
         note.textContent=group.type==='series'?'Only the first '+episodes.length+' episodes are listed here.':'Only the first '+Math.min(items.length,300)+' files are listed here.';
         box.appendChild(note);}
+    var entering=box.hidden && box.closest('.inline-player-backdrop');
     box.hidden=false;
+    // Reveal the panel in place while the centered card grows around it.
+    if(entering && box.animate && playerMotionEnabled()){
+        box.animate([
+            {height:'0px',paddingTop:'0px',paddingBottom:'0px',overflow:'hidden',opacity:0},
+            {height:getComputedStyle(box).height,overflow:'hidden',opacity:1}
+        ],{duration:340,easing:'cubic-bezier(.22,.7,.3,1)'});
+    }
     // Keep a later episode visible without moving the enclosing page.
     box.querySelectorAll('.inline-player-switch-row').forEach(function(row){
         var active=row.querySelector('[aria-current="true"]');
@@ -480,6 +512,9 @@ async function openInlinePlayer(fileId,title,recycle,activeCollection){
     if(!modal||!fileId)return;
     inlinePlayerWatch=null;
     if(inlinePlayerAbort)inlinePlayerAbort.abort();
+    clearTimeout(inlinePlayerCloseTimer);
+    modal.inert=false;
+    modal.classList.remove('is-closing');
     if(modal.hidden){inlinePlayerPreviousFocus=document.activeElement;inlinePlayerOverflow=document.body.style.overflow;document.body.style.overflow='hidden';}
     var request=++inlinePlayerRequest;
     inlinePlayerAbort=new AbortController();
@@ -601,7 +636,7 @@ document.addEventListener('DOMContentLoaded',function(){
     if(!modal||!video)return;
     modal.addEventListener('click',function(e){if(e.target===modal)closeInlinePlayer();});
     document.addEventListener('keydown',function(e){
-        if(modal.hidden)return;
+        if(modal.hidden||modal.inert)return;
         if(e.key==='Escape'){closeInlinePlayer();return;}
         if(e.key==='Tab'){
             var focusable=Array.from(modal.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),video[controls]')).filter(function(el){return !el.hidden;});
