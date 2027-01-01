@@ -129,6 +129,27 @@ html.light, body.light {
   --entry-y:-16px;--entry-peak:3px;--entry-settle:-1px;
   transform-origin:center bottom;
 }
+/* Home cards tip into view from the entering edge. Keep cardEnter last
+   so the shared animationend handler clears both tracks. */
+@keyframes homeReveal{
+  0%{opacity:0;transform:perspective(850px) rotateX(var(--home-tilt)) scale(.94)}
+  42%{opacity:1}
+  62%{transform:perspective(850px) rotateX(0deg) scale(1.018)}
+  83%{transform:scale(.996)}
+  100%{opacity:1;transform:none}
+}
+:where(#results).scroll-entries>.card-enter.card-visible{
+  --home-tilt:7deg;
+  animation-name:homeReveal,cardEnter;
+  animation-timing-function:cubic-bezier(.22,.68,.32,1),cubic-bezier(.22,.8,.32,1);
+}
+:where(#results).scroll-entries>.card-visible.entry-scroll{
+  --entry-y:26px;--entry-peak:-4px;
+  animation-duration:.42s,.46s;
+}
+:where(#results).scroll-entries>.card-visible.entry-above{
+  --home-tilt:-7deg;--entry-y:-26px;--entry-peak:4px;
+}
 /* Only keyboard focus should snap a card into place. Moving a pointer target
    between press and release can swallow a click on the title. */
 .scroll-entries>.card-enter:is(:focus-visible,:has(:focus-visible)){opacity:1;animation:none}
