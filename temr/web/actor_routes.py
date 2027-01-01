@@ -179,9 +179,9 @@ def _parse_profile_links(labels, urls):
     return links
 
 
-ACTOR_FORM_CSS = read_template("actor_routes-actor_form_css.css")
+ACTOR_FORM_CSS = read_template("actor_form_css.html")
 
-PROFILE_FORM_JS = read_template("actor_routes-profile_form_js.js")
+PROFILE_FORM_JS = read_template("profile_form_js.html")
 
 
 def actor_form_fields(name="", category="actor", bio="", tags="", links=None):
@@ -380,7 +380,7 @@ async def get_actor_photo(req):
         return web.Response(status=500)
 
 
-ACTOR_PROFILE_CSS = read_template("actor_routes-actor_profile_css.css")
+ACTOR_PROFILE_CSS = read_template("actor_profile_css.html")
 
 
 @actor_routes.get("/actor/{id}")

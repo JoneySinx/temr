@@ -33,7 +33,7 @@ recycle_routes = web.RouteTableDef()
 
 _CSS = read_template("recycle.html")
 
-_JS = read_template("recycle_routes-js.js")
+_JS = read_template("recycle_js.html")
 
 _BIN_TOOLS = (
     '<div class="rb-toolbar"><input class="rb-search" id="rbSearch" type="search" '

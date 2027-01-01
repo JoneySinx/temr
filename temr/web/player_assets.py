@@ -1,6 +1,6 @@
 from temr.web.resources import read_template
 
-PLAYER_CSS = read_template("player_assets-player_css.css")
+PLAYER_CSS = read_template("player.css")
 
 
 def build_player_card_html(mode="modal", title="", src="", mime_type="video/mp4"):

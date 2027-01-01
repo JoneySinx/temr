@@ -21,7 +21,7 @@ function toggleThemeFixed(){
 
 FOCUS_STYLE = ":focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
 
-THEME_TOKENS = read_template("theme-theme_tokens.css")
+THEME_TOKENS = read_template("theme_tokens.css")
 
 WEB_SKIN = (
     r"""

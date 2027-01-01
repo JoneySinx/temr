@@ -10,7 +10,7 @@ from temr.web.player_assets import PLAYER_CSS, PLAYER_JS, build_player_card_html
 
 logger = logging.getLogger(__name__)
 
-_WATCH_TEMPLATE = read_template("render_template-watch_template.js")
+_WATCH_TEMPLATE = read_template("watch_template.html")
 
 
 _WATCH_JS = (

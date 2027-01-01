@@ -19,10 +19,10 @@ def post_image_src(value):
     return ""
 
 
-POST_EDITOR_CSS = read_template("post_editor-post_editor_css.css")
+POST_EDITOR_CSS = read_template("post_editor_css.html")
 
 
-POST_EDITOR_JS = read_template("post_editor-post_editor_js.js")
+POST_EDITOR_JS = read_template("post_editor_js.html")
 
 
 def _saved_video(video):

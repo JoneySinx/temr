@@ -15,7 +15,7 @@ stats_routes = web.RouteTableDef()
 
 _STATS_CSS = read_template("stats.html")
 
-_STATS_JS = read_template("stats_routes-stats_js.js")
+_STATS_JS = read_template("stats_js.html")
 
 _ICON = {
     "refresh": '<path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 12-2L20 12M4 12l2.5 5a7 7 0 0 0 12-2"/>',

@@ -16,7 +16,7 @@ SEARCH_PANEL_CSS = read_template("search_panel.html")
 GROUP_CARD_CSS = read_template("group_card.html")
 CARD_CSS = SEARCH_PANEL_CSS + GROUP_CARD_CSS
 
-GROUP_ENGINE_JS = read_template("dashboard_routes-group_engine_js.js")
+GROUP_ENGINE_JS = read_template("group_engine.js")
 
 JS_ENGINE = (
     (
@@ -249,7 +249,7 @@ document.addEventListener('DOMContentLoaded',function(){
     )
 )
 
-SEARCH_ZONE = read_template("dashboard_routes-search_zone.html")
+SEARCH_ZONE = read_template("search_zone.html")
 
 DASHBOARD_BODY = (
     DIRECTORY_FILTER_CSS + CARD_CSS + SEARCH_ZONE + f"<script>{JS_ENGINE}</script>"
