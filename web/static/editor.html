@@ -1,0 +1,33 @@
+<div class="edit-modal" id="editCombinedModal" role="dialog" aria-modal="true" aria-labelledby="fileEditorTitle" onclick="if(event.target===this)closeCombinedModal()">
+        <div class="em-card file-editor">
+            <button class="em-close" type="button" aria-label="Close file editor" onclick="closeCombinedModal()">&#10005;</button>
+            <header class="file-editor-head"><span class="file-symbol"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM10 9l5 3-5 3z"/></svg></span><h2 class="em-title" id="fileEditorTitle">Edit file</h2></header>
+            <div class="file-editor-body">
+            <div class="file-editor-content">
+                <section class="file-editor-section" aria-labelledby="fileDetailsTitle">
+                    <div class="file-editor-section-head"><span class="file-editor-number"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"/></svg></span><div><h3 id="fileDetailsTitle">File details</h3></div></div>
+                    <label class="file-editor-field" for="emName">File name<input type="text" id="emName" class="em-input" autocomplete="off"></label>
+                    <label class="file-editor-field" for="emAddCaption">Search tags <span style="color:var(--muted);font-weight:400">(optional)</span><input type="text" id="emAddCaption" class="em-input" placeholder="e.g. actor, 1080p, comedy"><small>Saved as the file caption and used for search.</small></label>
+                    <label class="file-editor-field" for="emQuality">Quality <span style="color:var(--muted);font-weight:400">(optional override)</span><input type="text" id="emQuality" class="em-input" maxlength="40" placeholder="e.g. 720p, 1080p, 4K"><small id="emQualityHelp">Leave blank to use detected quality.</small></label>
+                    <label class="file-editor-field" for="emMoveCol">Collection<select id="emMoveCol" class="em-input"><option value="master" hidden disabled>📚 All catalog (not storage)</option><option value="primary">🟢 Primary</option><option value="cloud">🔵 Cloud</option><option value="archive">🟠 Archive</option></select><small id="emMoveColHelp">Choose where this file belongs.</small></label>
+                </section>
+                <section class="file-editor-section" aria-labelledby="fileArtworkTitle">
+                    <div class="file-editor-section-head"><span class="file-editor-number"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 16l5-5 6 6 3-3 4 4M17 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"/></svg></span><div><h3 id="fileArtworkTitle">Thumbnail</h3></div></div>
+                    <div class="file-editor-art"><div class="thumb-preview-box" id="emPreviewBox"></div><div class="cropper-container-box" id="cropContainer"></div>
+                    <label class="em-upload-btn">Choose image<input type="file" id="emFile" accept="image/*" onchange="handleLocalPreview(this)"></label><p class="file-editor-help" id="emImageHelp">Optional · Choose a new image and adjust its crop.</p></div>
+                </section>
+            </div>
+            <section class="file-editor-group" aria-labelledby="fileGroupTitle">
+                <div class="file-editor-section-head"><span class="file-editor-number"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></span><div><h3 id="fileGroupTitle">Group</h3><p id="emCurrentGroup">Current group: Loading…</p></div></div>
+                <div class="file-editor-group-row"><label class="file-editor-field" for="emGroupId">Destination group ID<input class="em-input" id="emGroupId" type="text" inputmode="numeric" maxlength="65" placeholder="e.g. 17" oninput="fileGroupChanged()"></label><button type="button" id="emGroupCheck" onclick="checkFileGroup()" disabled>Check</button></div>
+                <p class="file-editor-group-status" id="emGroupStatus" role="status" aria-live="polite"></p>
+                <div class="file-editor-group-preview" id="emGroupPreview" aria-label="Destination group details" hidden></div>
+                <label class="file-editor-group-confirm" id="emGroupConfirmWrap" hidden><input type="checkbox" id="emGroupConfirm" onchange="fileGroupConfirmChanged()"><span>I checked this destination and want to move the file.</span></label>
+                <button type="button" id="emGroupMove" onclick="moveFileFromEditor()" disabled>Move to this group</button>
+                <p class="file-editor-help">The move is saved separately. Save other file edits using Save Changes.</p>
+                <p class="file-editor-load" id="emEditorStatus" role="status" aria-live="polite"></p><button class="file-editor-retry" id="emEditorRetry" type="button" onclick="loadFileEditorDetails()" hidden>Retry loading file details</button>
+            </section>
+            </div>
+            <footer class="file-editor-footer"><button class="file-editor-cancel" type="button" onclick="closeCombinedModal()">Cancel</button><button class="em-save-btn" id="emSaveBtn" type="button" onclick="saveAllChanges()" disabled>Save Changes</button></footer>
+        </div>
+    </div>

@@ -3,7 +3,7 @@ from urllib.parse import urlencode
 
 from aiohttp import web
 
-from web.web_assets import fast_json
+from web.http import fast_json_response
 
 # Listing cards need no biographies, photo galleries, post bodies or video lists.
 _CARD_FIELDS = {
@@ -50,7 +50,7 @@ async def catalog_page(collection, query, offset=0, *, kind=None):
 def catalog_form_result(req, destination, error=None, status=400):
     if 'application/json' in req.headers.get('Accept', ''):
         result = {'error': error} if error else {'success': True, 'redirect': destination}
-        return web.json_response(result, status=status if error else 200, dumps=fast_json)
+        return fast_json_response(result, status=status if error else 200)
     if error:
         destination += ('&' if '?' in destination else '?') + urlencode({'err': error})
     return web.HTTPFound(destination)

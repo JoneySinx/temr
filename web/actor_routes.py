@@ -1,60 +1,34 @@
-import io, time, html, re, uuid
+import html
+import io
+import re
+import time
+import uuid
 from urllib.parse import quote, urlsplit
+
 from aiohttp import web
 from bson.objectid import ObjectId
-from utils import temp
+
+from database.files import delete_actor_profile, delete_gallery_image_by_index
+from database.store import actors
 from info import MAX_WEB_RESULTS, MEDIA_STORAGE_CHANNEL
-from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index
-from web.web_assets import flash_message, build_page, get_auth, fast_json, DIRECTORY_FILTER_CSS, DEFAULT_MEDIA_MODE, render_category_picker
-from web.search_api import catalog_image, actor_search_page, search_response, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
-from web.dashboard_routes import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
-from web.catalog_cards import render_catalog_card
-from web.catalog_search import catalog_filter, catalog_page, catalog_form_result
-from web.catalog_ui import catalog_controls, catalog_navigation
+from utils import temp
+from web.assets import tag
+from web.catalog_search import catalog_form_result
+from web.catalog_ui import directory
+from web.controls import media_panel
+from web.http import api_error, fast_json, fast_json_response, read_object
+from web.identity import require_session
+from web.search import actor_search_page, grouped_response, search_response
+from web.search_cache import _invalidate_search_caches
+from web.thumbnails import catalog_image
+from web.ui import DEFAULT_MEDIA_MODE, build_page, flash_message, render_category_picker
 
-actor_routes = web.RouteTableDef()
+routes = web.RouteTableDef()
 
-@actor_routes.get('/actors')
+@routes.get('/actors')
+@routes.get('/api/directory/search')
 async def actors_directory_page(req):
-    role, tg_id = await get_auth(req)
-    if not role: return web.HTTPFound('/login')
-
-    all_actors, has_next_init = await catalog_page(actors, {}, kind='actor')
-
-    categories = [('all', 'All'), ('actor', '🎭 Actor'), ('app', '📱 App'), ('website', '🌐 Website')]
-    search_ui = catalog_controls('dir', categories, 'Search names or tags', role == 'admin')
-
-    cards = ''.join(render_catalog_card(actor, 'actor') for actor in all_actors)
-    initial_grid = f'<div id="dir_grid_container" class="dir-grid"></div><template id="dirInitial">{cards}</template>'
-
-    js_logic = catalog_navigation('dir', has_next_init)
-
-    page_body = f'''<div class="list-page">{search_ui}{initial_grid}{js_logic}</div>'''
-    return build_page("Directory Catalog - YourX", flash_message(req) + page_body, "", "actors", role)
-
-@actor_routes.get('/api/directory/search')
-async def api_directory_search(req):
-    role, tg_id = await get_auth(req)
-    if not role:
-        return web.json_response({"error": "Access denied."}, status=403, dumps=fast_json)
-
-    q = req.query.get("q", "").strip()
-    cat = req.query.get("cat", "all")
-    offset = req.query.get("offset", 0)
-
-    query = catalog_filter(q, cat, kind='actor')
-    try:
-        docs, has_next = await catalog_page(actors, query, offset, kind='actor')
-    except Exception:
-        return web.json_response({"error": "Profile search temporarily unavailable."}, status=503, dumps=fast_json)
-
-    if not docs:
-        return web.json_response({"html": '<div style="grid-column:1/-1; color:var(--muted); text-align:center; padding:60px 20px;">📇 No profiles matching your filters found.</div>', "has_next": False}, dumps=fast_json)
-
-    html_out = ''.join(render_catalog_card(a, 'actor') for a in docs)
-
-    payload = {"html": html_out, "has_next": has_next}
-    return web.json_response(payload, dumps=fast_json)
+    return await directory(req, actors, 'actor')
 
 
 def _clean_link(v):
@@ -118,71 +92,25 @@ def _parse_profile_links(labels, urls):
     return links
 
 
-ACTOR_FORM_CSS = '''<style>
-.profile-studio{max-width:880px;margin:0 auto;padding:30px 20px 60px}
-.profile-studio-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:22px}
-.profile-cancel{color:var(--text);text-decoration:none;border:1px solid var(--border);background:var(--bg3);border-radius:9px;padding:10px 14px;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer}
-.profile-studio-kicker{font-size:10px;letter-spacing:1.3px;text-transform:uppercase;color:var(--accent);font-weight:900}
-.profile-studio-head h1{font-size:26px;line-height:1.2;margin:5px 0}.profile-studio-head p,.profile-help{font-size:12px;line-height:1.55;color:var(--muted)}
-.profile-section{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:14px}
-.profile-section-head{margin-bottom:16px}.profile-section-head h2{font-size:16px;margin:5px 0}.profile-section-head p{font-size:12px;line-height:1.5;color:var(--muted)}
-.profile-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.profile-field{display:flex;flex-direction:column;gap:7px;min-width:0;color:var(--text);font-size:12px;font-weight:800}
-.profile-field.full{grid-column:1/-1}.profile-field .em-input{margin:0;padding:12px;background:var(--bg);border-radius:9px;font-family:inherit;font-weight:500;line-height:1.4}
-.profile-field textarea{min-height:110px;resize:vertical}.profile-field small{font-weight:500;color:var(--muted);line-height:1.4}
-.profile-links{display:flex;flex-direction:column;gap:10px}.profile-link-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:10px;align-items:end;padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:10px}
-.profile-link-row .em-input{background:var(--bg2)}.profile-link-remove,.profile-link-add{border:1px solid var(--border);border-radius:8px;background:var(--bg3);color:var(--text);padding:11px 13px;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer}.profile-link-add{margin-top:12px}.profile-link-remove:hover,.profile-link-add:hover{border-color:var(--accent)}
-.profile-media{display:flex;gap:18px;align-items:center}.profile-photo{width:100px;aspect-ratio:3/4;flex:none;border:1px solid var(--border);border-radius:10px;background:var(--bg3);display:grid;place-items:center;overflow:hidden;color:var(--muted);font-size:27px}
-.profile-photo img{width:100%;height:100%;object-fit:cover}.profile-photo img[hidden]{display:none}.profile-photo img:not([hidden])+span{display:none}
-.profile-media-copy{flex:1;min-width:0}.profile-file{display:block;max-width:100%;margin:10px 0;color:var(--muted);font:inherit;font-size:12px}.profile-file::file-selector-button{border:1px solid var(--border);background:var(--bg3);color:var(--text);padding:9px 12px;border-radius:8px;font:inherit;font-weight:700;cursor:pointer;margin-right:10px}
-.profile-form-actions{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:18px}.profile-form-actions .em-save-btn{width:auto;min-width:170px}
-.profile-modal-card{max-width:720px!important;max-height:calc(100dvh - 30px);overflow:auto;padding:22px!important}.profile-modal-card .profile-section{background:var(--card);padding:16px}.profile-modal-card .profile-section:last-of-type{margin-bottom:0}
-.profile-modal-card .em-title{padding-right:35px;margin-bottom:5px}.profile-modal-card .profile-help{margin-bottom:16px}
-@media(max-width:600px){.profile-studio{padding:20px 14px 50px}.profile-studio-head{gap:10px}.profile-studio-head h1{font-size:22px}.profile-section{padding:16px}.profile-fields{grid-template-columns:1fr}.profile-field.full{grid-column:auto}.profile-photo{width:78px}.profile-modal-card{padding:16px!important}.profile-form-actions .em-save-btn{flex:1;min-width:0}}
-@media(max-width:600px){.profile-link-row{grid-template-columns:1fr}.profile-link-remove{justify-self:start}}
-@media(hover:none){.gallery-del-btn{opacity:1!important}}
-</style>'''
+ACTOR_FORM_CSS = tag("actor-form.css")
 
-PROFILE_FORM_JS = r'''<script>
-(function(){
-    document.querySelectorAll('form[data-profile-form]').forEach(function(form){
-        var button=form.querySelector('button[type=submit]'),notice=form.querySelector('.profile-form-error'),label=button.textContent;
-        var modal=form.closest('#actorEditModal'),avatar=modal&&modal.querySelector('.profile-file');
-        var list=form.querySelector('[data-profile-links]'),add=form.querySelector('[data-link-add]');
-        if(list&&add){
-            add.addEventListener('click',function(){
-                var row=document.createElement('div');row.className='profile-link-row';
-                row.innerHTML='<label class="profile-field">Name <span>(optional)</span><input class="em-input" name="link_label" maxlength="200" placeholder="Website, Instagram, shop…"></label><label class="profile-field">URL<input class="em-input" name="link_url" inputmode="url" placeholder="https://example.com"></label><button class="profile-link-remove" type="button" data-link-remove>Remove</button>';
-                list.appendChild(row);row.querySelector('[name=link_url]').focus();
-            });
-            list.addEventListener('click',function(event){var remove=event.target.closest('[data-link-remove]');if(remove)remove.closest('.profile-link-row').remove();});
-        }
-        form.addEventListener('submit',async function(event){
-            event.preventDefault();if(button.disabled)return;form.dataset.saving='true';button.disabled=true;button.textContent='Saving…';notice.hidden=true;if(avatar)avatar.disabled=true;
-            try{
-                var response=await fetch(form.action,{method:'POST',body:new FormData(form),headers:{'Accept':'application/json'}});
-                var data=await response.json().catch(function(){return {};});
-                if(!response.ok||!data.success)throw new Error(data.error||'Could not confirm the save. Please retry.');
-                return openSavedResult(data.redirect);
-            }catch(error){form.dataset.saving='false';notice.textContent=error.message||'Could not confirm the save. Check your connection before retrying.';notice.hidden=false;notice.scrollIntoView({block:'nearest'});button.disabled=false;button.textContent=label;if(avatar)avatar.disabled=false;}
-        });
-        window.addEventListener('pageshow',function(){form.dataset.saving='false';button.disabled=false;button.textContent=label;if(avatar)avatar.disabled=false;});
-    });
-})();
-</script>'''
+PROFILE_FORM_JS = tag("actor-form.js")
 
 
 def actor_form_fields(name="", category="actor", bio="", tags="", links=None):
     links = links or []
     esc = lambda value: html.escape(str(value or ""), quote=True)
-    link_rows = ''.join(
-        '<div class="profile-link-row"><label class="profile-field">Name <span>(optional)</span>'
-        f'<input class="em-input" name="link_label" maxlength="200" value="{esc(link.get("label"))}" placeholder="Website, Instagram, shop…"></label>'
-        '<label class="profile-field">URL'
-        f'<input class="em-input" name="link_url" inputmode="url" value="{esc(link.get("url"))}" placeholder="https://example.com"></label>'
-        '<button class="profile-link-remove" type="button" data-link-remove>Remove</button></div>'
-        for link in links
-    )
+
+    def link_row(link):
+        return (
+            '<div class="profile-link-row"><label class="profile-field">Name <span>(optional)</span>'
+            f'<input class="em-input" name="link_label" maxlength="200" value="{esc(link.get("label"))}" placeholder="Website, Instagram, shop…"></label>'
+            '<label class="profile-field">URL'
+            f'<input class="em-input" name="link_url" inputmode="url" value="{esc(link.get("url"))}" placeholder="https://example.com"></label>'
+            '<button class="profile-link-remove" type="button" data-link-remove>Remove</button></div>'
+        )
+
+    link_rows = ''.join(link_row(link) for link in links)
     category_field = render_category_picker(
         [("actor", "🎭 Actor"), ("app", "📱 App"), ("website", "🌐 Website")],
         category or "actor",
@@ -198,15 +126,15 @@ def actor_form_fields(name="", category="actor", bio="", tags="", links=None):
         '</div></section>'
         '<section class="profile-section"><div class="profile-section-head"><span><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 15l6-6M7 11l-2 2a4.25 4.25 0 0 0 6 6l2-2M11 7l2-2a4.25 4.25 0 0 1 6 6l-2 2"/></svg></span><h2>Links</h2></div>'
         '<input type="hidden" name="links_present" value="1">'
+        f'<template data-link-template>{link_row({})}</template>'
         f'<div class="profile-links" data-profile-links>{link_rows}</div>'
         '<button class="profile-link-add" type="button" data-link-add>+ Add link</button></section>'
     )
 
 
-@actor_routes.get('/admin/create_actor')
+@routes.get('/admin/create_actor')
 async def create_actor_page(req):
-    role, _ = await get_auth(req)
-    if role != 'admin': return web.HTTPFound('/dashboard')
+    role, _ = await require_session(req)
     err, msg = html.escape(req.query.get('err', '')), html.escape(req.query.get('msg', ''))
     notices = (f'<div class="err-box">{err}</div>' if err else '') + (f'<div class="success-box">{msg}</div>' if msg else '')
     content = ACTOR_FORM_CSS + f'''
@@ -230,10 +158,9 @@ async def create_actor_page(req):
     <script>document.getElementById('newProfilePhoto').addEventListener('change',function(){{var img=document.getElementById('newProfilePreview');document.getElementById('photoChoiceLabel').textContent=this.files.length?'Change photo':'Upload photo';if(img.dataset.objectUrl)URL.revokeObjectURL(img.dataset.objectUrl);if(this.files&&this.files[0]){{img.dataset.objectUrl=URL.createObjectURL(this.files[0]);img.src=img.dataset.objectUrl;img.hidden=false;}}else{{img.hidden=true;img.removeAttribute('src');}}}});</script>'''
     return build_page("Create New Profile", content + PROFILE_FORM_JS, "", "actors", role)
 
-@actor_routes.post('/api/create_actor')
+@routes.post('/api/create_actor')
 async def api_create_actor(req):
-    role, _ = await get_auth(req)
-    if role != 'admin': return web.json_response({"error": "Unauthorized"}, status=403, dumps=fast_json)
+    await require_session(req)
     try:
         reader = await req.multipart()
         name, bio, tags_raw, image_bytes, category = None, None, "", None, "actor"
@@ -279,11 +206,9 @@ async def api_create_actor(req):
         return catalog_form_result(req, '/admin/create_actor', str(e) or 'Could not create the profile.', 500)
 
 
-@actor_routes.get('/api/actor/photo')
+@routes.get('/api/actor/photo')
 async def get_actor_photo(req):
-    role, _ = await get_auth(req)
-    if role != "admin":
-        return web.Response(status=403, headers={"Cache-Control": "no-store"})
+    await require_session(req)
     actor_id, img_index = req.query.get("id"), req.query.get("gallery_idx")
     if not actor_id: return web.Response(status=400)
     try:
@@ -304,84 +229,12 @@ async def get_actor_photo(req):
     except Exception: return web.Response(status=500)
 
 
-ACTOR_PROFILE_CSS = '''<style>
-.actor-page{max-width:1200px;margin:0 auto;padding:24px 20px 68px}
-.actor-top-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
-.actor-back{margin-bottom:0}
-.actor-top-actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
-.actor-btn{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--accent);color:#fff;border:0;border-radius:9px;padding:10px 18px;font-family:inherit;font-weight:800;font-size:13px;cursor:pointer;transition:transform .16s,background .16s,box-shadow .16s}
-.actor-btn:hover{background:var(--accent-hover);transform:translateY(-2px);box-shadow:0 8px 22px rgba(var(--accent-rgb),.35)}
-.actor-btn:active{transform:scale(.96)}
-.actor-btn.ghost{background:var(--bg3);border:1px solid var(--border);color:var(--text)}
-.actor-btn.ghost:hover{background:var(--bg2);border-color:var(--accent);box-shadow:none}
-.actor-btn i.actor-rip{position:absolute;border-radius:50%;background:rgba(255,255,255,.42);transform:scale(0);animation:actorRipple .5s ease-out forwards;pointer-events:none}
-@keyframes actorRipple{to{transform:scale(2.8);opacity:0}}
-.actor-tab-bar{display:flex;align-items:stretch;gap:2px;flex-wrap:nowrap;border-bottom:2px solid var(--border);margin:20px 0 20px;position:relative;overflow-x:auto;scrollbar-width:none}
-.actor-tab-bar::-webkit-scrollbar{display:none}
-.actor-tab{position:relative;display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:6px;background:none;border:0;color:var(--muted);padding:12px 16px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;white-space:nowrap;transition:color .18s,transform .18s}
-.actor-tab:hover:not(.active){color:var(--text);transform:translateY(-2px)}
-.actor-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-3px;border-radius:6px}
-.actor-tab.active{color:var(--accent)!important;background:none!important}
-.actor-tab::after{content:'';position:absolute;left:12px;right:12px;bottom:-2px;height:2px;background:var(--accent);transform:scaleX(0);transition:transform .28s cubic-bezier(.34,1.4,.64,1)}
-.actor-tab.active::after{transform:scaleX(1)}
-.actor-tab-ico{font-size:14px;line-height:1;flex-shrink:0}
-.actor-tab-label{display:inline-flex;align-items:center;gap:6px;min-width:0}
-.actor-tab-badge{display:inline-block;min-width:19px;padding:1px 6px;border-radius:20px;background:var(--bg3);border:1px solid var(--border);font-size:10px;font-weight:800;color:var(--muted);line-height:1.4;text-align:center;transition:background .2s,color .2s,border-color .2s}
-.actor-tab.active .actor-tab-badge{background:var(--accent);border-color:var(--accent);color:#fff}
-.actor-panel{display:none;animation:actorPanelIn .22s cubic-bezier(.25,.8,.25,1) both}
-.actor-panel.active{display:block!important}
-@keyframes actorPanelIn{from{opacity:.7;transform:translateY(8px)}to{opacity:1;transform:none}}
-.actor-header-wrap{display:flex;gap:26px;flex-wrap:wrap;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;margin-bottom:18px;width:100%;box-sizing:border-box}
-.avatar-box-master{position:relative;flex:0 0 240px;width:240px;max-width:100%;aspect-ratio:3/4;background:var(--bg3);border-radius:12px;overflow:hidden;border:1px solid var(--border);cursor:zoom-in}
-.avatar-box-master img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .3s ease}
-.avatar-box-master:hover img{transform:scale(1.03)}
-.avatar-zoom-pill{position:absolute;right:10px;bottom:10px;display:inline-flex;align-items:center;gap:4px;background:rgba(0,0,0,.8);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:8px;padding:6px 9px;font-size:12px;font-weight:800;pointer-events:none}
-.actor-identity{flex:1;min-width:0}
-.actor-identity h1{font-size:28px;font-weight:900;line-height:1.15;letter-spacing:-1px;margin-bottom:10px;overflow-wrap:anywhere}
-.actor-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;max-width:100%}
-.actor-category,.actor-tag{display:inline-flex;align-items:center;gap:4px;border-radius:20px;padding:4px 10px;font-size:11px;font-weight:800;line-height:1.3;overflow-wrap:anywhere}
-.actor-category{background:var(--accent);border:1px solid var(--accent);color:#fff}
-.actor-tag{background:var(--bg3);border:1px solid var(--border);color:var(--muted);cursor:pointer;font-family:inherit;transition:border-color .15s,color .15s}
-.actor-tag:hover{border-color:var(--accent);color:var(--text)}
-.actor-bio-copy{font-size:14px;line-height:1.7;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:18px}
-.actor-links{display:flex;gap:9px;flex-wrap:wrap;max-width:100%}
-.actor-link{display:inline-flex;align-items:center;gap:5px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:9px 14px;font-size:12px;font-weight:800;color:var(--text);text-decoration:none;overflow-wrap:anywhere;transition:transform .16s,border-color .16s,color .16s}
-.actor-link::before{content:'🔗 '}
-.actor-link:hover{transform:translateY(-2px);border-color:var(--accent);color:var(--accent)}
-.actor-links-empty{color:var(--muted);font-size:12px;font-weight:700}
-.actor-tagline{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 14px}
-.actor-tagpill{background:var(--bg3);border:1px solid var(--border);border-radius:20px;padding:4px 10px;font-size:10.5px;font-weight:800;color:var(--muted);cursor:pointer;font-family:inherit;transition:border-color .15s,color .15s}
-.actor-tagpill:hover{border-color:var(--accent);color:var(--text)}
-.actor-tagpill b{color:var(--accent)}
-.actor-gallery-upload{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px dashed var(--border);border-radius:12px;padding:14px 16px;margin-bottom:16px}
-.actor-gallery-upload-copy{flex:1 1 200px;font-size:11px;font-weight:600;color:var(--muted)}
-.actor-gallery-choose{display:inline-flex;align-items:center;gap:6px;position:relative;overflow:hidden;padding:9px 14px;background:var(--bg3);border:1px dashed var(--border);color:var(--text);border-radius:8px;font-size:11.5px;font-weight:800;cursor:pointer;white-space:nowrap;transition:border-color .16s}
-.actor-gallery-choose:hover{border-color:var(--accent)}
-.actor-gallery-choose input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.actor-gallery-choose:focus-within{outline:2px solid var(--accent);outline-offset:3px}
-.actor-gallery-empty{background:var(--card);border:1px dashed var(--border);border-radius:12px;padding:34px 18px;text-align:center;color:var(--muted);font-size:13px;font-weight:700}
-.gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-@media(min-width:700px){.gallery-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
-.gallery-item-wrap{position:relative;border-radius:11px;overflow:hidden;border:1px solid var(--border);aspect-ratio:1;cursor:pointer;background:var(--bg3)}
-.gallery-item-wrap:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.gallery-item{width:100%;height:100%;object-fit:cover;opacity:0}
-.gallery-item.on{opacity:1}
-.gallery-del-btn{position:absolute;top:7px;right:7px;background:rgba(160,8,8,.92);border:0;color:#fff;padding:4px 8px;border-radius:6px;font-size:10px;font-weight:800;cursor:pointer;z-index:5;opacity:0;transition:opacity .2s}
-.gallery-item-wrap:hover .gallery-del-btn,.gallery-item-wrap:focus-within .gallery-del-btn{opacity:1}
-@media(hover:none){.gallery-del-btn{opacity:1;min-width:34px;min-height:34px}}
-.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.92);backdrop-filter:blur(14px);z-index:99999;display:none;align-items:center;justify-content:center;opacity:0;transition:opacity .22s ease;padding:20px}.lightbox.open{display:flex;opacity:1}.lightbox-img{max-width:94%;max-height:86vh;object-fit:contain;border-radius:10px;box-shadow:0 16px 50px rgba(0,0,0,.85);transform:scale(.94);transition:transform .25s cubic-bezier(.34,1.3,.64,1)}.lightbox.open .lightbox-img{transform:scale(1)}.lightbox-close{position:absolute;top:16px;right:16px;width:44px;height:44px;display:grid;place-items:center;background:rgba(0,0,0,.75);border:1px solid rgba(255,255,255,.5);border-radius:50%;color:#fff;font-size:26px;line-height:1;cursor:pointer}.lightbox-close:hover{border-color:var(--accent)}
-.lightbox-nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:rgba(0,0,0,.65);border:1px solid rgba(255,255,255,.3);color:#fff;font-size:24px;cursor:pointer;transition:background .15s,border-color .15s}.lightbox-nav:hover{background:rgba(var(--accent-rgb),.85);border-color:var(--accent)}.lightbox-prev{left:16px}.lightbox-next{right:16px}.lightbox-counter{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);padding:5px 12px;border-radius:999px;background:rgba(0,0,0,.7);border:1px solid rgba(255,255,255,.2);color:#fff;font-size:12px;font-weight:800}
-.profile-modal-card{border-radius:18px!important;box-shadow:0 24px 70px rgba(0,0,0,.5)}.profile-modal-card .profile-section{border-radius:12px}.profile-field .em-input:focus{box-shadow:0 0 0 3px rgba(var(--accent-rgb),.12)}.profile-link-add:hover,.profile-cancel:hover{border-color:var(--accent)}
-@media(max-width:767px){.actor-header-wrap{flex-direction:column;align-items:stretch;gap:18px;padding:16px;margin-bottom:20px;border-radius:16px}.avatar-box-master{flex:0 1 100%;width:100%;max-width:100%;height:auto;aspect-ratio:3/4;border-radius:12px}.actor-identity{flex-basis:100%}}
-@media(max-width:600px){.actor-page{padding:16px 12px 50px}.actor-identity h1{font-size:24px;letter-spacing:-.5px}.actor-tab-bar{justify-content:space-around;margin:16px 0 18px}.actor-tab{flex:1;min-width:0;padding:12px 6px;font-size:12.5px;gap:4px}.actor-tab::after{left:8px;right:8px}.lightbox-nav{width:38px;height:38px;font-size:20px}.lightbox-prev{left:10px}.lightbox-next{right:10px}}
-@media(prefers-reduced-motion:reduce){.actor-header-wrap,.actor-panel,.actor-tab,.actor-tab::after,.gallery-item,.lightbox,.lightbox-img{animation:none!important;transition:none!important;opacity:1!important;transform:none!important}}
-</style>'''
+ACTOR_PROFILE_CSS = tag("actor.css")
 
 
-@actor_routes.get('/actor/{id}')
+@routes.get('/actor/{id}')
 async def actor_profile_display(req):
-    role, tg_id = await get_auth(req)
-    if not role: return web.HTTPFound('/login')
+    role, _ = await require_session(req)
     try:
         actor_id = req.match_info['id']
         actor = await actors.find_one({"_id": ObjectId(actor_id)})
@@ -427,7 +280,6 @@ async def actor_profile_display(req):
         for t in tags_list[:12]
     ) or f'<span class="actor-tagpill">🏷️ No search tags — searching by <b>{html.escape(actor_name)}</b></span>'
 
-    tags_json_payload = html.escape(fast_json(tags_list))
     gallery_json_payload = fast_json(gallery_urls)
     safe_bio = html.escape(actor.get("bio", ""))
     bio_html = safe_bio if safe_bio else '<span style="color:var(--muted)">No description available.</span>'
@@ -448,294 +300,23 @@ async def actor_profile_display(req):
       </div>
     </div>''' if role == 'admin' else ""
 
-    ap_mode_tg_lbl = "🖼️ Poster"
-    ap_mode_none_lbl = "📄 Text"
-    ap_mode_lbl = ap_mode_none_lbl if DEFAULT_MEDIA_MODE == "none" else ap_mode_tg_lbl
-    ap_sel_tg = " selected" if DEFAULT_MEDIA_MODE == "tg" else ""
-    ap_sel_none = " selected" if DEFAULT_MEDIA_MODE == "none" else ""
-
     gallery_badge = f'<span class="actor-tab-badge">{len(gallery_list)}</span>'
-    actor_page_markup = f'''{ACTOR_PROFILE_CSS}<main class="actor-page"><div class="actor-top-bar"><a class="actor-back back-pill-btn" href="/actors" onclick="return backToActors(event)">← Back</a>{admin_top_btns}</div><div class="actor-tab-bar" role="tablist"><button type="button" id="actorInfoTabBtn" class="actor-tab active" aria-pressed="true" role="tab" aria-selected="true" aria-controls="tab-info" tabindex="0" data-tab="overview" onclick="switchActorTab(event,'tab-info')"><span class="actor-tab-ico" aria-hidden="true">ℹ️</span><span class="actor-tab-label">Overview</span></button><button type="button" id="actorMediaTabBtn" class="actor-tab" aria-pressed="false" role="tab" aria-selected="false" aria-controls="tab-video" tabindex="-1" data-tab="videos" onclick="switchActorTab(event,'tab-video')"><span class="actor-tab-ico" aria-hidden="true">🎬</span><span class="actor-tab-label">Videos</span></button><button type="button" id="actorGalleryTabBtn" class="actor-tab" aria-pressed="false" role="tab" aria-selected="false" aria-controls="tab-gallery" tabindex="-1" data-tab="gallery" onclick="switchActorTab(event,'tab-gallery')"><span class="actor-tab-ico" aria-hidden="true">🖼️</span><span class="actor-tab-label">Gallery{gallery_badge}</span></button></div><div id="tab-info" class="actor-panel active" role="tabpanel" aria-labelledby="actorInfoTabBtn"><div class="actor-header-wrap"><div class="avatar-box-master" onclick="openLightbox('/api/actor/photo?id={actor_id}&v={photo_v}',-1)"><img fetchpriority="high" id="actorMasterAvatarImage" src="/api/actor/photo?id={actor_id}&v={photo_v}" alt="{html.escape(actor_name, quote=True)} profile photo"><span class="avatar-zoom-pill" aria-hidden="true">🔍 Enlarge</span></div><div class="actor-identity"><h1>{html.escape(actor_name)}</h1>{tags_chips_html}<div class="actor-bio-copy">{bio_html}</div>{social_html}</div></div></div><div id="tab-video" class="actor-panel" role="tabpanel" aria-labelledby="actorMediaTabBtn"><div class="actor-tagline">{video_tag_pills}</div><div class="search-box actor-search-panel"><div class="search-row1"><div class="search-wrap" id="actMovieWrap"><input type="text" id="actor_movie_q" value="" placeholder="Search inside this profile..." class="search-input"><button type="button" class="search-clear" id="actMovieClear" aria-label="Clear search" hidden>&times;</button><span class="search-spinner" id="actMovieSpinner"></span></div><div class="cdd-wrap gf-wrap" id="cddGfWrapActor" onclick="toggleActorCdd('gf',event)"><button type="button" class="cdd-btn" id="cddGfBtnActor" aria-label="Group filter: All" aria-expanded="false" aria-controls="cddGfMenuActor"><span class="cdd-kicker">Group:</span><span id="cddGfLabelActor">All</span></button><span class="cdd-arrow" aria-hidden="true">&#9660;</span><div class="cdd-menu" id="cddGfMenuActor" style="display:none"><button type="button" class="cdd-item selected" data-val="all" onclick="pickActorGF('all','All',this,event)">All</button><button type="button" class="cdd-item" data-val="group" onclick="pickActorGF('group','Group',this,event)">Group</button><button type="button" class="cdd-item" data-val="single" onclick="pickActorGF('single','UnGroup',this,event)">UnGroup</button></div></div></div><div class="search-row2"><div class="cdd-wrap" id="cddColWrapActor" onclick="toggleActorCdd('col',event)"><button type="button" class="cdd-btn" id="cddColBtnActor" aria-label="Collection filter: All" aria-expanded="false" aria-controls="cddColMenuActor"><span class="cdd-kicker">Source:</span><span id="cddColLabelActor">All</span></button><span class="cdd-arrow" aria-hidden="true">&#9660;</span><div class="cdd-menu" id="cddColMenuActor" style="display:none"><button type="button" class="cdd-item selected" data-val="all" onclick="pickActorCol('all','All',this,event)">All</button><button type="button" class="cdd-item" data-val="primary" onclick="pickActorCol('primary','🟢 Primary',this,event)">🟢 Primary</button><button type="button" class="cdd-item" data-val="cloud" onclick="pickActorCol('cloud','🔵 Cloud',this,event)">🔵 Cloud</button><button type="button" class="cdd-item" data-val="archive" onclick="pickActorCol('archive','🟠 Archive',this,event)">🟠 Archive</button></div></div><div class="cdd-wrap" id="cddModeWrapActor" onclick="toggleActorCdd('mode',event)"><button type="button" class="cdd-btn" id="cddModeBtnActor" aria-label="View mode filter" aria-expanded="false" aria-controls="cddModeMenuActor"><span class="cdd-kicker">View:</span><span id="cddModeLabelActor">{ap_mode_lbl}</span></button><span class="cdd-arrow" aria-hidden="true">&#9660;</span><div class="cdd-menu" id="cddModeMenuActor" style="display:none"><button type="button" class="cdd-item{ap_sel_tg}" data-val="tg" onclick="pickActorMode('tg','🖼️ Poster',this,event)">🖼️ Poster</button><button type="button" class="cdd-item{ap_sel_none}" data-val="none" onclick="pickActorMode('none','📄 Text',this,event)">📄 Text</button></div></div></div></div><div id="actor_video_results" class="res-grid"></div><div class="pagination" id="actor_page_box" style="display:none"><button class="pg-btn" id="actor_pBtn" onclick="actorPagePrev()" disabled>Previous</button><span class="pg-info" id="actor_pgInfo">Page 1</span><button class="pg-btn" id="actor_nBtn" onclick="actorPageNext()">Next</button></div></div><div id="tab-gallery" class="actor-panel" role="tabpanel" aria-labelledby="actorGalleryTabBtn">{gallery_grid_html}</div></main><div id="actorLightboxModal" class="lightbox" onclick="closeLightbox()"><button type="button" class="lightbox-close" aria-label="Close lightbox" onclick="closeLightbox()">&times;</button><button type="button" class="lightbox-nav lightbox-prev" id="lbPrevBtn" aria-label="Previous photo" onclick="stepLightbox(-1,event)">&#8249;</button><img id="lightboxTargetImg" class="lightbox-img" src="" onclick="event.stopPropagation()"><button type="button" class="lightbox-nav lightbox-next" id="lbNextBtn" aria-label="Next photo" onclick="stepLightbox(1,event)">&#8250;</button><div class="lightbox-counter" id="lbCounter" hidden></div></div><input type="hidden" id="actor_master_tags_payload" value="{tags_json_payload}">{profile_edit_modal}'''
+    actor_page_markup = f'''{ACTOR_PROFILE_CSS}<main class="actor-page" data-actor="{actor_id}" data-gallery="{html.escape(gallery_json_payload)}"><div class="actor-top-bar"><a class="actor-back back-pill-btn" href="/actors" onclick="return backToDirectory(event)">← Back</a>{admin_top_btns}</div><div class="actor-tab-bar" role="tablist"><button type="button" id="actorInfoTabBtn" class="actor-tab active" aria-pressed="true" role="tab" aria-selected="true" aria-controls="tab-info" tabindex="0" data-tab="overview" onclick="switchActorTab(event,'tab-info')"><span class="actor-tab-ico" aria-hidden="true">ℹ️</span><span class="actor-tab-label">Overview</span></button><button type="button" id="actorMediaTabBtn" class="actor-tab" aria-pressed="false" role="tab" aria-selected="false" aria-controls="tab-video" tabindex="-1" data-tab="videos" onclick="switchActorTab(event,'tab-video')"><span class="actor-tab-ico" aria-hidden="true">🎬</span><span class="actor-tab-label">Videos</span></button><button type="button" id="actorGalleryTabBtn" class="actor-tab" aria-pressed="false" role="tab" aria-selected="false" aria-controls="tab-gallery" tabindex="-1" data-tab="gallery" onclick="switchActorTab(event,'tab-gallery')"><span class="actor-tab-ico" aria-hidden="true">🖼️</span><span class="actor-tab-label">Gallery{gallery_badge}</span></button></div><div id="tab-info" class="actor-panel active" role="tabpanel" aria-labelledby="actorInfoTabBtn"><div class="actor-header-wrap"><div class="avatar-box-master" onclick="openLightbox('/api/actor/photo?id={actor_id}&v={photo_v}',-1)"><img fetchpriority="high" id="actorMasterAvatarImage" src="/api/actor/photo?id={actor_id}&v={photo_v}" alt="{html.escape(actor_name, quote=True)} profile photo"><span class="avatar-zoom-pill" aria-hidden="true">🔍 Enlarge</span></div><div class="actor-identity"><h1>{html.escape(actor_name)}</h1>{tags_chips_html}<div class="actor-bio-copy">{bio_html}</div>{social_html}</div></div></div><div id="tab-video" class="actor-panel" role="tabpanel" aria-labelledby="actorMediaTabBtn"><div class="actor-tagline">{video_tag_pills}</div>{media_panel("actor")}</div><div id="tab-gallery" class="actor-panel" role="tabpanel" aria-labelledby="actorGalleryTabBtn">{gallery_grid_html}</div></main><div id="actorLightboxModal" class="lightbox" onclick="closeLightbox()"><button type="button" class="lightbox-close" aria-label="Close lightbox" onclick="closeLightbox()">&times;</button><button type="button" class="lightbox-nav lightbox-prev" id="lbPrevBtn" aria-label="Previous photo" onclick="stepLightbox(-1,event)">&#8249;</button><img id="lightboxTargetImg" class="lightbox-img" src="" onclick="event.stopPropagation()"><button type="button" class="lightbox-nav lightbox-next" id="lbNextBtn" aria-label="Next photo" onclick="stepLightbox(1,event)">&#8250;</button><div class="lightbox-counter" id="lbCounter" hidden></div></div>{profile_edit_modal}'''
 
-    actor_page_js = f'''
-function backToActors(e){{
-    if(e.button!==0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)return true;
-    const nav=window.navigation;
-    const url=nav?.currentEntry ? nav.entries()[nav.currentEntry.index-1]?.url : document.referrer;
-    if(url && history.length>1){{
-        const from=new URL(url);
-        if(from.origin===location.origin && from.pathname==='/actors'){{
-            history.back();
-            return false;
-        }}
-    }}
-    return true;
-}}
-var hideSelFab=true;
-var actorGalleryUrls={gallery_json_payload},actorLightboxIdx=-1;
-var actCurPage=1,actOffset=0,actNextOffset="",actOffHist=[],actPageGroups={{}},actLimit={MAX_WEB_RESULTS},actCol="all",actGF="all",actMovieReqId=0,actRequest=null,actVideosLoaded=false;
-var actMode=MediaView.media("{DEFAULT_MEDIA_MODE}");
-var pMode=actMode;
-document.addEventListener('DOMContentLoaded',function(){{isAdminView=(document.getElementById('editCombinedModal')!==null);}});
-document.getElementById('cddModeLabelActor').textContent=actMode==='none'?'📄 Text':'🖼️ Poster';
-document.getElementById('cddModeBtnActor').setAttribute('aria-label','View mode filter: '+(actMode==='none'?'Text':'Poster'));
-document.querySelectorAll('#cddModeMenuActor .cdd-item').forEach(function(i){{i.classList.toggle('selected',i.dataset.val===actMode);}});
-MediaView.subscribe(function(value){{
-    var mode=value==='text'?'none':'tg';if(mode===actMode)return;
-    actMode=mode;pMode=mode;
-    document.getElementById('cddModeLabelActor').textContent=mode==='none'?'📄 Text':'🖼️ Poster';
-    document.getElementById('cddModeBtnActor').setAttribute('aria-label','View mode filter: '+(mode==='none'?'Text':'Poster'));
-    document.querySelectorAll('#cddModeMenuActor .cdd-item').forEach(function(i){{i.classList.toggle('selected',i.dataset.val===mode);}});
-    repaintMediaRows('actor_video_results');
-}});
-var ACTOR_CDDS={{gf:['cddGfMenuActor','cddGfBtnActor'],col:['cddColMenuActor','cddColBtnActor'],mode:['cddModeMenuActor','cddModeBtnActor']}};
-function closeActorCdds(){{
-    Object.keys(ACTOR_CDDS).forEach(function(k){{
-        var m=document.getElementById(ACTOR_CDDS[k][0]),b=document.getElementById(ACTOR_CDDS[k][1]);
-        if(m)m.style.display='none';if(b){{b.classList.remove('open');b.setAttribute('aria-expanded','false');}}
-    }});
-}}
-function toggleActorCdd(w,e){{
-    if(e)e.stopPropagation();
-    var pair=ACTOR_CDDS[w];if(!pair)return;
-    var m=document.getElementById(pair[0]),b=document.getElementById(pair[1]);
-    var isOpen=m.style.display!=='none';
-    closeActorCdds();
-    if(!isOpen){{m.style.display='block';b.classList.add('open');b.setAttribute('aria-expanded','true');}}
-}}
-function pickActorGF(v,l,el,e){{
-    if(e)e.stopPropagation();
-    actGF=v;
-    document.getElementById('cddGfLabelActor').textContent=l;
-    document.getElementById('cddGfBtnActor').setAttribute('aria-label','Group filter: '+l);
-    var wrap=document.getElementById('cddGfWrapActor');if(wrap)wrap.classList.toggle('filter-active',v!=='all');
-    document.querySelectorAll('#cddGfMenuActor .cdd-item').forEach(function(i){{i.classList.remove('selected');}});
-    el.classList.add('selected');
-    closeActorCdds();
-    if(e&&e.detail===0)document.getElementById('cddGfBtnActor').focus();
-    resetActorSearchPage();
-    triggerActorSearchAjax();
-}}
-function pickActorCol(v,l,el,e){{
-    if(e)e.stopPropagation();
-    actCol=v;
-    document.getElementById('cddColLabelActor').textContent=l;
-    document.getElementById('cddColBtnActor').setAttribute('aria-label','Collection filter: '+l);
-    var wrap=document.getElementById('cddColWrapActor');if(wrap)wrap.classList.toggle('filter-active',v!=='all');
-    document.querySelectorAll('#cddColMenuActor .cdd-item').forEach(function(i){{i.classList.remove('selected');}});
-    el.classList.add('selected');
-    closeActorCdds();
-    if(e&&e.detail===0)document.getElementById('cddColBtnActor').focus();
-    resetActorSearchPage();
-    triggerActorSearchAjax();
-}}
-function pickActorMode(v,l,el,e){{
-    if(e)e.stopPropagation();
-    if(v===actMode){{closeActorCdds();return;}}
-    actMode=v;pMode=v;MediaView.set(v);
-    document.getElementById('cddModeLabelActor').textContent=l;
-    document.getElementById('cddModeBtnActor').setAttribute('aria-label','View mode filter: '+l);
-    document.querySelectorAll('#cddModeMenuActor .cdd-item').forEach(function(i){{i.classList.remove('selected');}});
-    el.classList.add('selected');
-    closeActorCdds();
-    if(e&&e.detail===0)document.getElementById('cddModeBtnActor').focus();
-    repaintMediaRows('actor_video_results');
-}}
-document.addEventListener('click',function(e){{if(!e.target.closest('.actor-search-panel .cdd-wrap'))closeActorCdds();}});
-document.addEventListener('keydown',function(e){{
-    var lb=document.getElementById('actorLightboxModal');
-    if(lb&&lb.classList.contains('open')){{
-        if(e.key==='Escape'){{e.preventDefault();closeLightbox();return;}}
-        if(e.key==='ArrowLeft'){{e.preventDefault();stepLightbox(-1);return;}}
-        if(e.key==='ArrowRight'){{e.preventDefault();stepLightbox(1);return;}}
-    }}
-    var focused=document.activeElement;
-    if((e.key==='Enter'||e.key===' ')&&focused&&focused.classList&&focused.classList.contains('gallery-item-wrap')){{
-        e.preventDefault();openLightbox(focused.dataset.src,Number(focused.dataset.idx));return;
-    }}
-    if(focused&&focused.classList&&focused.classList.contains('actor-tab')&&['ArrowLeft','ArrowRight','Home','End'].indexOf(e.key)>=0){{
-        e.preventDefault();
-        var tabs=Array.prototype.slice.call(document.querySelectorAll('.actor-tab'));
-        var idx=tabs.indexOf(focused);
-        if(e.key==='Home')idx=0;
-        else if(e.key==='End')idx=tabs.length-1;
-        else idx=(idx+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;
-        var target=tabs[idx];
-        if(target){{activateActorTab(target.dataset.tab);target.focus();}}
-        return;
-    }}
-    if(e.key==='Escape'){{var open=document.querySelector('.actor-search-panel .cdd-btn[aria-expanded="true"]');if(open){{closeActorCdds();open.focus();}}}}
-}});
-document.addEventListener('pointerdown',function(e){{
-    var b=e.target.closest&&e.target.closest('.actor-btn');
-    if(!b)return;
-    if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-    var r=b.getBoundingClientRect(),i=document.createElement('i'),d=Math.max(r.width,r.height);
-    i.className='actor-rip';
-    i.style.cssText='width:'+d+'px;height:'+d+'px;left:'+(e.clientX-r.left-d/2)+'px;top:'+(e.clientY-r.top-d/2)+'px';
-    b.appendChild(i);setTimeout(function(){{i.remove();}},520);
-}});
-document.querySelectorAll('.actor-search-panel .cdd-menu').forEach(function(m){{m.addEventListener('click',function(e){{e.stopPropagation();}});}});
-var actorLightReturnFocus=null;
-function syncLightboxNav(){{
-    var prev=document.getElementById('lbPrevBtn'),next=document.getElementById('lbNextBtn'),cnt=document.getElementById('lbCounter');
-    var showNav=actorLightboxIdx>=0&&actorGalleryUrls.length>1;
-    if(prev)prev.style.display=showNav?'grid':'none';
-    if(next)next.style.display=showNav?'grid':'none';
-    if(cnt){{
-        if(showNav){{cnt.textContent=(actorLightboxIdx+1)+' / '+actorGalleryUrls.length;cnt.hidden=false;}}
-        else cnt.hidden=true;
-    }}
-}}
-function openLightbox(s,idx){{
-    actorLightReturnFocus=document.activeElement;
-    actorLightboxIdx=typeof idx==='number'?idx:-1;
-    document.getElementById('lightboxTargetImg').src=s;
-    syncLightboxNav();
-    var lb=document.getElementById('actorLightboxModal');lb.style.display='flex';lb.classList.add('open');
-}}
-function stepLightbox(delta,ev){{
-    if(ev)ev.stopPropagation();
-    if(actorLightboxIdx<0||actorGalleryUrls.length<2)return;
-    actorLightboxIdx=(actorLightboxIdx+delta+actorGalleryUrls.length)%actorGalleryUrls.length;
-    document.getElementById('lightboxTargetImg').src=actorGalleryUrls[actorLightboxIdx];
-    syncLightboxNav();
-}}
-function closeLightbox(){{
-    var lb=document.getElementById('actorLightboxModal');
-    lb.classList.remove('open');
-    setTimeout(()=>{{if(!lb.classList.contains('open'))lb.style.display='none';}},200);
-    if(actorLightReturnFocus&&actorLightReturnFocus.focus)actorLightReturnFocus.focus();
-}}
-function animateActorGallery(){{
-    var grid=document.querySelector('#tab-gallery .gallery-grid');
-    if(!grid)return;
-    grid.querySelectorAll('img.gallery-item').forEach(function(img){{
-        if(img.complete&&img.naturalWidth)img.classList.add('on');
-    }});
-    animateLibrary(grid);
-}}
-var ACTOR_TAB_MAP={{'overview':'tab-info','info':'tab-info','tab-info':'tab-info','videos':'tab-video','video':'tab-video','tab-video':'tab-video','gallery':'tab-gallery','tab-gallery':'tab-gallery'}};
-function activateActorTab(name,init){{
-    var tId=ACTOR_TAB_MAP[String(name||'').toLowerCase()]||'tab-info';
-    if(tId!=='tab-video'&&selMode)toggleSelMode(false);
-    document.querySelectorAll('.actor-panel').forEach(function(p){{p.classList.toggle('active',p.id===tId);}});
-    var activeTabName='overview';
-    document.querySelectorAll('.actor-tab').forEach(function(t){{
-        var panelId=ACTOR_TAB_MAP[t.dataset.tab]||'tab-info';
-        var on=panelId===tId;
-        t.classList.toggle('active',on);
-        t.setAttribute('aria-pressed',String(on));
-        t.setAttribute('aria-selected',String(on));
-        t.tabIndex=on?0:-1;
-        if(on&&t.dataset.tab)activeTabName=t.dataset.tab;
-    }});
-    if(tId==='tab-video'){{
-        if(!actVideosLoaded)triggerActorSearchAjax();
-        else animateLibrary(document.getElementById('actor_video_results'));
-    }}
-    if(tId==='tab-gallery')animateActorGallery();
-    if(!init&&window.history&&window.history.replaceState){{
-        try{{var u=new URL(location.href);u.searchParams.set('tab',activeTabName);history.replaceState(null,'',u.pathname+u.search);}}catch(_){{}}
-    }}
-}}
-function searchActorTag(tag){{
-    var aq=document.getElementById('actor_movie_q'),ac=document.getElementById('actMovieClear');
-    if(aq){{aq.value=String(tag||'');if(ac)ac.hidden=!aq.value.length;}}
-    resetActorSearchPage();
-    actVideosLoaded=false;
-    activateActorTab('videos');
-    scrollActorVideoTop();
-}}
-function switchActorTab(ev,tId){{
-    var name=(ev&&ev.currentTarget&&ev.currentTarget.dataset&&ev.currentTarget.dataset.tab)||tId;
-    activateActorTab(name);
-}}
-function openActorEditModal(){{document.getElementById('actorEditModal').classList.add('open');document.querySelector('#actorEditModal .profile-edit-body').scrollTop=0;}}
-function closeActorEditModal(){{var m=document.getElementById('actorEditModal'),f=m&&m.querySelector('form[data-profile-form]');if(f&&f.dataset.saving==='true'){{showToast('Please wait for the save to finish.');return;}}if(m)m.classList.remove('open');}}
-function resetActorSearchPage(){{actCurPage=1;actOffset=0;actOffHist=[];actPageGroups={{}};}}
-async function triggerActorSearchAjax(fresh){{
-    cancelActorSearch?.();
-    if(fresh&&/^g[12]_/.test(actOffset))resetActorSearchPage();
-    var q=document.getElementById('actor_movie_q').value.trim(),grid=document.getElementById('actor_video_results');
-    var url=librarySearchUrl(q,actOffset,actCol,{{groupFilter:actGF,fresh,actorId:'{actor_id}'}});
-    if(!fresh&&actRequest&&actRequest.url===url)return;
-    if(actRequest)actRequest.abort();
-    var request=new AbortController();
-    request.url=url;actRequest=request;
-    var wrap=document.getElementById('actMovieWrap');var myReq=++actMovieReqId;
-    if(!actVideosLoaded&&grid&&!grid.children.length)grid.innerHTML='<div class="empty"><p>Loading linked media…</p></div>';
-    var loadTimer=setTimeout(function(){{if(myReq!==actMovieReqId)return;if(wrap)wrap.classList.add('loading');}},150);
-    try{{
-        var r=await fetch(url,{{cache:'no-store',signal:request.signal}});
-        if(myReq!==actMovieReqId){{clearTimeout(loadTimer);return;}}
-        clearTimeout(loadTimer);if(wrap)wrap.classList.remove('loading');
-        var d=null;try{{d=await r.json();}}catch(_){{d=null;}}
-        if(myReq!==actMovieReqId)return;
-        if(r.status===400&&/^g[12]_/.test(actOffset)&&/expired pagination cursor/i.test(d?.error||'')){{
-            resetActorSearchPage();
-            return triggerActorSearchAjax();
-        }}
-        if(!r.ok||d?.error||!Array.isArray(d?.results))throw new Error(d?.error||('HTTP '+r.status));
-        resetMediaPage(grid);
-        actVideosLoaded=true;
-        if(typeof d.is_admin==='boolean')isAdminView=d.is_admin;
-        pMode=actMode;
-        grid.className='res-grid mode-'+actMode+(selMode?' sel-mode':'');
-        const rows=mediaPageRows(d.results||[],actOffHist,actPageGroups,actOffset);
-        actNextOffset=d.next_offset||'';
-        showMediaPager('actor_page_box',actCurPage,actNextOffset,rows.length,'actor_');
-        if(!rows.length){{
-            grid.innerHTML='<div class="empty"><p>No video assets matching filters found.</p>'+(actNextOffset?'<p>More results may be on the next page.</p>':'')+'</div>';
-            renderSelBar();return;
-        }}
-        paintMediaRows(grid,rows);
-    }}catch(e){{
-        clearTimeout(loadTimer);if(myReq!==actMovieReqId)return;if(wrap)wrap.classList.remove('loading');
-        resetMediaPage(grid);
-        actVideosLoaded=false;
-        actNextOffset='';
-        showMediaPager('actor_page_box',actCurPage,'',false,'actor_');
-        grid.innerHTML='<div class="empty" role="alert"><p>Could not load linked videos.</p><button type="button" class="pg-btn">Please retry</button></div>';
-        grid.querySelector('button').onclick=()=>triggerActorSearchAjax();
-    }}finally{{if(actRequest===request)actRequest=null;}}
-}}
-var actorAvatarInProgress=false;async function updateActorAvatar(aid,input){{var field=input,f=field&&field.files[0];if(!f)return;if(actorAvatarInProgress){{field.value='';showToast('Please wait for the current photo upload.');return;}}actorAvatarInProgress=true;var save=document.querySelector('#actorEditModal button[type=submit]'),oldLabel=save&&save.textContent;if(save){{save.disabled=true;save.textContent='Uploading photo…';}}var fd=new FormData();fd.append('actor_id',aid);fd.append('photo',f);field.disabled=true;try{{var r=await fetch('/api/actor/update_avatar',{{method:'POST',body:fd}}),d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||'Upload failed');var src='/api/actor/photo?id='+encodeURIComponent(aid)+'&v='+encodeURIComponent(d.photo_revision||Date.now());document.getElementById('actorMasterAvatarImage').src=src;var preview=document.getElementById('actorEditPreview');if(preview)preview.src=src;showToast('Profile photo updated.');}}catch(e){{showToast(e.message||'Network update error','error');}}finally{{field.value='';field.disabled=false;actorAvatarInProgress=false;if(save){{save.disabled=false;save.textContent=oldLabel;}}}}}}
-async function deleteGalleryImage(aid,idx,e){{if(e)e.stopPropagation();if(!await appConfirm('Delete photo', "Delete this photo from gallery permanently?"))return;try{{var r=await fetch('/api/actor/gallery_delete',{{method:'POST',body:JSON.stringify({{actor_id:aid,index:idx}}),headers:{{'Content-Type':'application/json'}}}}),d=await r.json();if(d.success){{window.location.reload();}}else showToast(d.error||"Delete failed!",'error');}}catch(e){{showToast("Network deletion error!",'error');}}}}
-async function deleteActorProfile(id){{if(!await appConfirm('Delete profile', "Are you sure you want to permanently delete this profile?"))return;try{{var r=await fetch('/api/actor/delete?id='+id,{{method:'POST'}}),d=await r.json();if(d.success){{window.location.href='/actors';}}else showToast(d.error||"Deletion failed!",'error');}}catch(e){{showToast("Network communication error!",'error');}}}}
-function scrollActorVideoTop(){{var bar=document.querySelector('.actor-tab-bar')||document.getElementById('tab-video');if(bar&&bar.scrollIntoView)bar.scrollIntoView({{behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'}});}}
-function actorPageNext(){{if(!actRequest&&actNextOffset){{actOffHist.push(actOffset);actCurPage++;actOffset=actNextOffset;triggerActorSearchAjax();scrollActorVideoTop();}}}}
-function actorPagePrev(){{if(!actRequest&&actCurPage>1){{actCurPage--;actOffset=actOffHist.length?actOffHist.pop():0;triggerActorSearchAjax();scrollActorVideoTop();}}}}
-(function(){{
-    var aq=document.getElementById('actor_movie_q'),ac=document.getElementById('actMovieClear');
-    if(aq)cancelActorSearch=bindLiveSearch(aq,ac,()=>{{
-        ++actMovieReqId;
-        actRequest?.abort();actRequest=null;
-        document.getElementById('actMovieWrap')?.classList.remove('loading');
-        document.getElementById('actor_page_box').style.display='none';
-    }},()=>{{resetActorSearchPage();triggerActorSearchAjax();}});
-    document.querySelectorAll('#tab-gallery img.gallery-item').forEach(function(im){{if(im.complete&&im.naturalWidth)im.classList.add('on');}});
-    var initTab=new URLSearchParams(location.search).get('tab');
-    if(initTab)activateActorTab(initTab,true);
-}})();
-var cancelActorSearch;'''
-
-    css_js_minified = actor_page_markup + f"<script>{GROUP_ENGINE_JS}{actor_page_js}</script>"
+    profile = actor_page_markup + tag("browse.js") + tag("actor.js")
 
     return build_page(
         f"{actor_name} - Directory Profile",
-        flash_message(req) + DIRECTORY_FILTER_CSS + SEARCH_PANEL_CSS + GROUP_CARD_CSS + ACTOR_FORM_CSS + css_js_minified + PROFILE_FORM_JS,
+        flash_message(req) + tag("library.css") + ACTOR_FORM_CSS + profile + PROFILE_FORM_JS,
         "",
         "actors",
         role,
-        preload_image=f"/api/actor/photo?id={actor_id}&v={photo_v}",
+        media="library", preload_image=f"/api/actor/photo?id={actor_id}&v={photo_v}",
     )
 
-@actor_routes.get('/api/actor/search')
+@routes.get('/api/actor/search')
 async def api_actor_search_handler(req):
-    role, tg_id = await get_auth(req)
-    if not role:
-        return web.json_response({"error": "Unauthorized"}, status=403, dumps=fast_json)
+    role, _ = await require_session(req)
     if role == "admin" and req.query.get("fresh") == "1":
         _invalidate_search_caches()
 
@@ -747,41 +328,29 @@ async def api_actor_search_handler(req):
     gf = req.query.get("gf", "all").lower()
 
     if not actor_id:
-        return web.json_response({"results": [], "next_offset": "", "is_admin": role == "admin"}, dumps=fast_json)
+        return search_response(req, [], "", role)
     if not ObjectId.is_valid(actor_id):
-        return web.json_response({"error": "Invalid profile ID"}, status=400, dumps=fast_json)
+        return api_error("Invalid profile ID")
     try:
         actor = await actors.find_one({"_id": ObjectId(actor_id)}, {"name": 1, "tags": 1})
     except Exception:
-        return web.json_response({"error": "Profile search temporarily unavailable."}, status=503)
+        return api_error("Profile search temporarily unavailable.", 503)
     if not actor:
-        return web.json_response({"results": [], "next_offset": "", "is_admin": role == "admin"}, dumps=fast_json)
+        return search_response(req, [], "", role)
 
     final_tags = [] if q_custom else [tag.strip() for tag in actor.get("tags") or []
                                      if isinstance(tag, str) and tag.strip()]
     search_query = q_custom or (final_tags[0] if final_tags else actor.get("name", ""))
     if not search_query:
-        return web.json_response({"results": [], "next_offset": "", "is_admin": role == "admin"}, dumps=fast_json)
+        return search_response(req, [], "", role)
 
-    try:
-        results_list, next_offset = await actor_search_page(
-            actor_id, search_query, final_tags, col, off, MAX_WEB_RESULTS, mode, gf, want_group
-        )
-    except ValueError:
-        return web.json_response({"error": "Invalid or expired pagination cursor. Start the search again."}, status=400, dumps=fast_json)
-    except _GroupCursorLimitError:
-        return web.json_response({"error": "Too many results to continue. Please narrow your search."}, status=400, dumps=fast_json)
-    except _GroupCursorStorageError:
-        return web.json_response({"error": "Pagination is temporarily unavailable. Please try again."}, status=503, dumps=fast_json)
-    except Exception:
-        return web.json_response({"error": "Search is temporarily unavailable."}, status=503, dumps=fast_json)
+    page = actor_search_page(actor_id, search_query, final_tags, col, off, MAX_WEB_RESULTS, mode, gf, want_group)
+    return await grouped_response(req, page, role)
 
-    return search_response(req, results_list, next_offset, role)
 
-@actor_routes.post('/api/actor/update_profile')
+@routes.post('/api/actor/update_profile')
 async def api_actor_update_profile(req):
-    role, _ = await get_auth(req)
-    if role != 'admin': return web.json_response({"error": "Unauthorized"}, status=403, dumps=fast_json)
+    await require_session(req)
     try:
         d = await req.post()
         actor_id, name, bio = d.get('actor_id'), d.get('name', '').strip(), d.get('bio', '').strip()
@@ -824,25 +393,24 @@ async def api_actor_update_profile(req):
     except Exception as e:
         return catalog_form_result(req, '/actors', str(e) or 'Could not update the profile.', 500)
 
-@actor_routes.post('/api/actor/update_avatar')
+@routes.post('/api/actor/update_avatar')
 async def api_actor_update_avatar(req):
-    role, _ = await get_auth(req)
-    if role != 'admin': return web.json_response({"error": "Unauthorized"}, status=403, dumps=fast_json)
+    await require_session(req)
     try:
         data = await req.post()
         photo = data.get("photo")
         if not ObjectId.is_valid(data.get("actor_id")) or not isinstance(photo, web.FileField):
-            return web.json_response({"success": False, "error": "Invalid assets data"}, status=400)
+            return fast_json_response({"success": False, "error": "Invalid assets data"}, status=400)
         image = photo.file.read()
         if not image:
-            return web.json_response({"success": False, "error": "Empty photo"}, status=400)
+            return fast_json_response({"success": False, "error": "Empty photo"}, status=400)
         if not await actors.find_one({"_id": ObjectId(data["actor_id"])}, {"_id": 1}):
-            return web.json_response({"success": False, "error": "Profile not found"}, status=404)
+            return fast_json_response({"success": False, "error": "Profile not found"}, status=404)
         with io.BytesIO(image) as img_buffer:
             img_buffer.name = f"avatar_{data.get('actor_id')}_{int(time.time())}.jpg"
             msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buffer)
 
-        if not msg or not msg.photo: return web.json_response({"success": False, "error": "Telegram upload failed"}, dumps=fast_json)
+        if not msg or not msg.photo: return fast_json_response({"success": False, "error": "Telegram upload failed"})
         tg_photo_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
 
         revision, updated_at = uuid.uuid4().hex, int(time.time())
@@ -850,15 +418,14 @@ async def api_actor_update_avatar(req):
             "photo_url": f"TG_ID:{tg_photo_id}", "is_actor_permanent": True,
             "photo_updated_at": updated_at, "photo_revision": revision}})
         if not result.matched_count:
-            return web.json_response({"success": False, "error": "Profile not found"}, status=404, dumps=fast_json)
-        return web.json_response({"success": True, "photo_updated_at": updated_at, "photo_revision": revision}, dumps=fast_json)
+            return fast_json_response({"success": False, "error": "Profile not found"}, status=404)
+        return fast_json_response({"success": True, "photo_updated_at": updated_at, "photo_revision": revision})
     except Exception:
-        return web.json_response({"success": False, "error": "Avatar update failed"}, status=500)
+        return fast_json_response({"success": False, "error": "Avatar update failed"}, status=500)
 
-@actor_routes.post('/api/actor/gallery_upload')
+@routes.post('/api/actor/gallery_upload')
 async def api_actor_gallery_upload(req):
-    role, _ = await get_auth(req)
-    if role != 'admin': return web.json_response({"error": "Unauthorized"}, status=403, dumps=fast_json)
+    await require_session(req)
     try:
         reader = await req.multipart()
         actor_id, image_bytes_list = None, []
@@ -898,29 +465,27 @@ async def api_actor_gallery_upload(req):
     except Exception:
         return web.HTTPFound('/actors?err=Gallery+upload+interrupted')
 
-@actor_routes.post('/api/actor/gallery_delete')
+@routes.post('/api/actor/gallery_delete')
 async def api_actor_gallery_delete(req):
-    role, _ = await get_auth(req)
-    if role != 'admin': return web.json_response({"error": "Unauthorized"}, status=403, dumps=fast_json)
+    await require_session(req)
+    body = await read_object(req)
     try:
-        body = await req.json()
         actor_id, index = body.get("actor_id"), body.get("index")
         if not actor_id or index is None:
-            return web.json_response({"success": False, "error": "Missing actor_id/index"}, dumps=fast_json)
+            return fast_json_response({"success": False, "error": "Missing actor_id/index"})
         ok = await delete_gallery_image_by_index(actor_id, int(index))
         if not ok:
-            return web.json_response({"success": False, "error": "Profile or gallery changed. Refresh and try again."}, dumps=fast_json)
-        return web.json_response({"success": True}, dumps=fast_json)
-    except Exception as e: return web.json_response({"success": False, "error": str(e)}, dumps=fast_json)
+            return fast_json_response({"success": False, "error": "Profile or gallery changed. Refresh and try again."})
+        return fast_json_response({"success": True})
+    except Exception as e: return fast_json_response({"success": False, "error": str(e)})
 
-@actor_routes.post('/api/actor/delete')
+@routes.post('/api/actor/delete')
 async def api_actor_delete(req):
-    role, _ = await get_auth(req)
-    if role != 'admin': return web.json_response({"error": "Unauthorized"}, status=403, dumps=fast_json)
-    if not req.query.get("id"): return web.json_response({"error": "Missing ID"}, status=400, dumps=fast_json)
+    await require_session(req)
+    if not req.query.get("id"): return api_error("Missing ID")
     try:
         ok = await delete_actor_profile(req.query.get("id"))
-        if not ok: return web.json_response({"error": "Actor not found"}, status=404, dumps=fast_json)
+        if not ok: return api_error("Actor not found", 404)
         _invalidate_search_caches()
-        return web.json_response({"success": True}, dumps=fast_json)
-    except Exception as e: return web.json_response({"error": str(e)}, status=500, dumps=fast_json)
+        return fast_json_response({"success": True})
+    except Exception as e: return api_error(str(e), 500)

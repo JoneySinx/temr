@@ -1,12 +1,12 @@
-import logging
 import asyncio
-import sys
-import signal
-import os
-import time
+import logging
 import math
-from typing import Union, AsyncGenerator
+import os
+import signal
+import sys
+import time
 from datetime import datetime, timezone
+from typing import AsyncGenerator, Union
 from zoneinfo import ZoneInfo
 
 try:
@@ -29,29 +29,51 @@ logging.getLogger('aiohttp.server').setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 from aiohttp import web
-from media_queue import MediaQueue
-from pyrogram.raw.functions.messages import SendMedia, SendMultiMedia
-from pyrogram import Client, types, filters, StopPropagation
+from pyrogram import Client, StopPropagation, filters, types
 from pyrogram.errors import (
-    FloodWait, BadMsgNotification, InternalServerError, ServiceUnavailable,
-    AuthKeyUnregistered, AuthKeyInvalid, AuthKeyDuplicated, SessionRevoked, SessionExpired,
+    AuthKeyDuplicated,
+    AuthKeyInvalid,
+    AuthKeyUnregistered,
+    BadMsgNotification,
+    FloodWait,
+    InternalServerError,
+    ServiceUnavailable,
+    SessionExpired,
+    SessionRevoked,
 )
-from pyrogram.handlers import MessageHandler, CallbackQueryHandler
+from pyrogram.handlers import CallbackQueryHandler, MessageHandler
+from pyrogram.raw.functions.messages import SendMedia, SendMultiMedia
 from pyrogram.storage import SQLiteStorage
-from web import web_app
-from web.search_api import start_group_scan, stop_group_scan
-from web.stream_routes import is_message_streaming, STREAM_IDLE_GRACE
-from info import (
-    API_ID, API_HASH, BOT_TOKEN, PORT, ADMINS, is_bot_admin,
-    LOG_CHANNEL, BIN_CHANNEL, TIME_ZONE, STARTUP_GROUP_SCAN,
-    PROXY, SESSION_STRING, SESSION_DIR, AUTH_RETRY_ATTEMPTS, AUTH_RETRY_DELAY
-)
-from utils import temp
-from database.users_chats_db import db
-from database.ia_filterdb import client as media_client, ensure_indexes, sync_master_collection, master_needs_backfill
-from plugins.commands import ACCESS_DENIED, load_send_all_setting, load_search_mode
+
 from bot_commands import sync_command_menu
+from database.indexing import master_needs_backfill, sync_master_collection
+from database.store import client as media_client
+from database.store import ensure_indexes
+from database.users_chats_db import db
+from info import (
+    ADMINS,
+    API_HASH,
+    API_ID,
+    AUTH_RETRY_ATTEMPTS,
+    AUTH_RETRY_DELAY,
+    BIN_CHANNEL,
+    BOT_TOKEN,
+    LOG_CHANNEL,
+    PORT,
+    PROXY,
+    SESSION_DIR,
+    SESSION_STRING,
+    STARTUP_GROUP_SCAN,
+    TIME_ZONE,
+    is_bot_admin,
+)
+from media_queue import MediaQueue
+from plugins.commands import ACCESS_DENIED, load_search_mode, load_send_all_setting
 from stream_security import init_secret
+from utils import temp
+from web import web_app
+from web.scan import start_group_scan, stop_group_scan
+from web.stream_routes import STREAM_IDLE_GRACE, is_message_streaming
 
 
 async def admin_message_guard(client, message):

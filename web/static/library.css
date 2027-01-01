@@ -1,0 +1,48 @@
+.res-grid.mode-tg>:is(.grp-card,.file-card) :is(.grp-body,.fc-body){padding:15px 16px}
+.res-grid.mode-none>:is(.file-card,.grp-card:not(.open)){
+  border:1px solid var(--border);border-radius:12px;background:var(--card);min-width:0;
+  /* Inherit the same transition and hover lift as poster cards. */
+}
+
+.res-grid.mode-none>.grp-card:not(.open)>.grp-master,
+.res-grid.mode-none>.grp-card:not(.open)>.grp-master>.grp-body{
+  display:flex;flex:1;flex-direction:column}
+.res-grid.mode-none>.grp-card:not(.open)>.grp-master>.grp-body{padding:0}
+.res-grid.mode-none>.file-card:has(>.fc-text-info)>.fc-body,
+.res-grid.mode-none>.grp-card:not(.open) .grp-title-button{padding:14px 14px 10px}
+.res-grid.mode-none>:is(.file-card,.grp-card:not(.open)) :is(.fc-name,.grp-title-button){
+  display:flex;align-items:center;gap:10px;font-size:15px;line-height:1.35;letter-spacing:-.015em;font-weight:700}
+.res-grid.mode-none>:is(.file-card,.grp-card:not(.open)) :is(.fc-name,.grp-title-button):before{
+  --art:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff4047' stroke-width='1.8' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='5'/%3E%3Cpath d='M10 8.5v7l5.5-3.5z'/%3E%3C/svg%3E");
+  content:"";width:32px;height:32px;border-radius:9px;margin:0;clip-path:none;flex:none;
+  background:var(--art) center/19px no-repeat,var(--brand-soft)}
+.res-grid.mode-none>.grp-card:not(.open) .grp-title-button:before{
+  --art:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff4047' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5'/%3E%3C/svg%3E")}
+.res-grid.mode-none>.grp-card:not(.open):has(.episode-chip) .grp-title-button:before{
+  --art:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff4047' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Crect x='2.5' y='6' width='19' height='15' rx='3'/%3E%3Cpath d='m8 2 4 4 4-4m-6 9.5v-5l4.5 2.5z'/%3E%3C/svg%3E")}
+
+.res-grid.mode-none>:is(.file-card,.grp-card:not(.open)) :is(.grp-textinfo,.fc-text-info){
+  display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0 14px 13px;align-items:center}
+.res-grid.mode-none:not(.sel-mode)>.file-card.text-file-trigger>.fc-text-info::after,
+.res-grid.mode-none>.grp-card:not(.open) .grp-textinfo[role=button]::after{
+  content:"";width:3px;height:3px;background:currentColor;border-radius:50%;
+  margin:7px 3px 7px auto;color:var(--muted);box-shadow:0 -5px,0 5px}
+.res-grid.mode-none>.file-card>.text-admin-row,.res-grid.mode-none>.grp-card>.grp-master .grp-textadmin{
+  border-top:1px solid var(--border);padding:10px;gap:6px;flex-wrap:wrap}
+.res-grid.mode-none .show-group-btn{position:static;transform:none}
+.res-grid.mode-none>.file-card.sel{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--card))}
+.res-grid.mode-none>.grp-card:not(.open) .grp-title-button::after{
+  content:"";width:6px;height:6px;flex:none;transform:rotate(45deg);border:solid var(--muted);border-width:0 1.5px 1.5px 0;margin-top:-3px}
+.res-grid.mode-none>.grp-card:not(.open) .grp-title-button:hover::after{border-color:var(--brand-ink)}
+.res-grid.mode-tg .poster-box{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%23ff4047' stroke-width='2' stroke-linejoin='round' opacity='.55'%3E%3Crect x='5' y='9' width='38' height='30' rx='5'/%3E%3Cpath d='M12 9v30m24-30v30M5 17h7m-7 7h7m-7 7h7m24-14h7m-7 7h7m-7 7h7M21 19l8 5-8 5Z'/%3E%3C/svg%3E"),linear-gradient(135deg,var(--bg2),var(--brand-soft));
+  background-size:52px,cover;background-repeat:no-repeat;background-position:center}
+.res-grid.mode-none>.grp-card.open{border-color:var(--brand-ink)}
+.res-grid.mode-none>.file-card:has(>.fc-text-info)>.fc-body{order:-1;flex:none}
+.res-grid.mode-none .chip-row{gap:6px}
+.res-grid :is(.file-card,.grp-card){border-radius:14px}
+.res-grid.mode-tg :is(.fc-name,.grp-title){font-size:15px;font-weight:700}
+.res-grid.mode-tg .poster-box{background-color:var(--bg3)}
+@media(hover:hover){
+  .res-grid :is(.file-card,.grp-card:not(.open)):hover{box-shadow:0 10px 22px #0002;border-color:var(--brand-ink)}
+}

@@ -12,7 +12,7 @@ from pyrogram.types import BotCommand
 logger = logging.getLogger(__name__)
 
 # Commands use lowercase letters, digits and underscores as Telegram requires.
-# The maintenance tools under plugins/temp are loaded by the plugin loader too.
+# Help is rendered from these same descriptions.
 BOT_COMMANDS = (
     ("start", "Start the bot and open the menu"),
     ("id", "Show user, chat or replied message IDs"),
@@ -31,6 +31,19 @@ BOT_COMMANDS = (
     ("repair_library", "Repair new files or retry previous failures"),
     ("restart", "Restart the bot"),
 )
+
+
+def command_help(admin):
+    common = {"start", "id", "link"}
+    heading = "Administration" if admin else "Getting started"
+    lines = [f"<b>YourX  ·  {heading}</b>", ""]
+    for name, description in BOT_COMMANDS:
+        if (name in common) != admin:
+            lines.append(f"/{name} — {description}")
+    if not admin:
+        lines.extend(("", "Custom expiry  /link 30m, /link 12h or /link 3d",
+                      "/link 0 — No expiry. Anyone with the link can access the file."))
+    return "\n".join(lines)
 
 
 async def sync_command_menu(client):

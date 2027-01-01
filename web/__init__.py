@@ -1,20 +1,39 @@
+"""Production HTTP app. All routes pass through the same access policy."""
 from aiohttp import web
-from web.stream_routes import routes
-from web.admin_routes import register_admin_components
-from web.search_api import search_routes
-from web.brand_routes import brand_routes
-from web.web_assets import install_assets
+
+from web import (
+    actor_routes,
+    dashboard_routes,
+    file_routes,
+    group_routes,
+    login_routes,
+    playback,
+    playlist_routes,
+    post_routes,
+    profile_routes,
+    recycle_routes,
+    scan,
+    search,
+    stats_routes,
+    stream_routes,
+    system_routes,
+    thumbnails,
+)
 from web.access import admin_access, telegram_media
+from web.assets import install_assets
 
 
-web_app = web.Application(middlewares=[admin_access], client_max_size=100 * 1024 * 1024)
+def create_app():
+    app = web.Application(middlewares=[admin_access], client_max_size=100 * 1024 * 1024)
+    install_assets(app)
+    app.router.add_post('/api/telegram-media', telegram_media)
+    for module in (
+        stream_routes, search, playback, thumbnails, file_routes, group_routes, scan, system_routes,
+        login_routes, dashboard_routes, stats_routes, profile_routes, actor_routes, post_routes,
+        recycle_routes, playlist_routes,
+    ):
+        app.add_routes(module.routes)
+    return app
 
-install_assets(web_app)
-web_app.router.add_post('/api/telegram-media', telegram_media)
-web_app.add_routes(routes)
 
-web_app.add_routes(brand_routes)
-
-web_app.add_routes(search_routes)
-
-register_admin_components(web_app)
+web_app = create_app()

@@ -1,18 +1,19 @@
 import asyncio
 import html
-import re
-import math
 import logging
-from lru import LRU
-from pyrogram import Client, ContinuePropagation, filters, enums
-from pyrogram.types import LinkPreviewOptions
-from keyboards import ui_button, ui_keyboard
+import math
+import re
 
-from info import MAX_BOT_RESULTS, SPELL_CHECK
-from utils import get_size, is_check_admin, temp, get_settings, save_group_settings
-from database.ia_filterdb import get_search_results, get_db_spell_suggestions
+from lru import LRU
+from pyrogram import Client, ContinuePropagation, enums, filters
+from pyrogram.types import LinkPreviewOptions
+
+from database.search import get_db_spell_suggestions, get_search_results
 from database.users_chats_db import db
+from info import MAX_BOT_RESULTS, SPELL_CHECK
+from keyboards import ui_button, ui_keyboard
 from Script import script
+from utils import get_settings, get_size, is_check_admin, save_group_settings, temp
 
 logger = logging.getLogger(__name__)
 

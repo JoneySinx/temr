@@ -1,65 +1,25 @@
 import html
-from utils import temp
 
 from aiohttp import web
-from web.web_assets import build_page, get_auth, SIGN_OUT_LINK
-from database.users_chats_db import email_filter, web_db, hash_password, _password_work
 
-profile_routes = web.RouteTableDef()
+from database.users_chats_db import _password_work, email_filter, hash_password, web_db
+from utils import temp
+from web.assets import tag
+from web.identity import require_session
+from web.ui import SIGN_OUT_LINK, build_page
 
-_PROFILE_CSS = """<style>
-.prof-status{background:var(--bg3);padding:15px;border-radius:6px;margin-bottom:22px;transition:background .2s}
-.prof-tab-bar{display:flex;gap:4px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:4px;margin-bottom:20px;transition:background .2s,border-color .2s}
-.prof-tab{flex:1;padding:8px 0;border-radius:5px;border:none;cursor:pointer;font-size:13px;font-weight:600;font-family:inherit;background:transparent;color:var(--muted);transition:all .15s}
-.prof-tab.active{background:var(--bg4);color:var(--text)}
-.prof-panel{display:none}.prof-panel.active{display:block}
-.prof-field{margin-bottom:18px}
-.prof-input{width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:10px 14px;font-size:14px;color:var(--text);font-family:inherit;outline:none;box-sizing:border-box;transition:border-color .15s,background .2s}
-.prof-input:focus{border-color:var(--accent)} .prof-input::placeholder{color:var(--muted)} .prof-input:disabled{opacity:.55;cursor:default}
-.prof-input.pass-input{padding-right:44px} .pass-wrap{position:relative}
-.pass-toggle{position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--muted);padding:0;display:flex;align-items:center}
-.str-row{display:flex;gap:4px;margin-top:8px} .str-bar{flex:1;height:3px;border-radius:2px;background:var(--bg4);transition:background .2s}
-.info-row{display:flex;align-items:center;gap:12px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:12px 14px;transition:background .2s,border-color .2s}
-.info-row-lbl{font-size:11px;color:var(--muted);margin-bottom:2px} .info-row-val{font-size:13px;font-weight:600;color:var(--text)}
-.prof-divider{border:none;border-top:1px solid var(--border);margin:18px 0} .prof-save-row{display:flex;justify-content:flex-end;margin-top:22px}
-</style>"""
+routes = web.RouteTableDef()
 
-_SVG_EYE_HIDE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
+_PROFILE_CSS = tag("profile.css")
+
 _SVG_EYE_SHOW = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>'
 
-_PROFILE_JS = f"""<script>
-(function(){{
-  var tabs=document.querySelectorAll('.prof-tab'), panels=document.querySelectorAll('.prof-panel');
-  tabs.forEach(function(t){{
-    t.addEventListener('click',function(){{
-      tabs.forEach(function(x){{x.classList.remove('active')}}); panels.forEach(function(x){{x.classList.remove('active')}});
-      t.classList.add('active'); document.getElementById('panel-'+t.dataset.tab).classList.add('active');
-    }});
-  }});
-  var toggleBtn=document.getElementById('passToggle'), passInput=document.getElementById('passInput');
-  if(toggleBtn&&passInput){{
-    toggleBtn.addEventListener('click',function(){{
-      var show=passInput.type==='password'; passInput.type=show?'text':'password';
-      toggleBtn.innerHTML=show?'{_SVG_EYE_HIDE}':'{_SVG_EYE_SHOW}';
-    }});
-  }}
-  if(passInput){{
-    passInput.addEventListener('input',function(){{
-      var l=passInput.value.length, s=l===0?0:l<6?1:l<10?2:l<14?3:4;
-      var colors=['var(--bg4)','#ef4444','#f59e0b','#4ade80','#22c55e'], labels=['','Weak','Moderate','Strong','Very Strong'];
-      document.querySelectorAll('.str-bar').forEach(function(b,i){{b.style.background=(i<s)?colors[s]:'var(--bg4)';}});
-      var lbl=document.getElementById('strLabel');
-      if(lbl){{lbl.textContent=labels[s];lbl.style.color=colors[s];lbl.style.display=l?'block':'none';}}
-    }});
-  }}
-}})();
-</script>"""
+_PROFILE_JS = tag("profile.js")
 
 
-@profile_routes.get('/profile')
+@routes.get('/profile')
 async def profile_page(req):
-    role, tg_id = await get_auth(req)
-    if not role: return web.HTTPFound('/login')
+    role, tg_id = await require_session(req)
 
     user = await web_db.col.find_one({"tg_id": tg_id}, {"email": 1})
     email = user.get('email', '') if user else ''
@@ -92,10 +52,9 @@ async def profile_page(req):
     return build_page("Profile - YourX", b, "", "profile", role)
 
 
-@profile_routes.post('/api/update_profile')
+@routes.post('/api/update_profile')
 async def api_update_profile(req):
-    role, tg_id = await get_auth(req)
-    if not role: return web.HTTPFound('/login')
+    _, tg_id = await require_session(req)
 
     d = await req.post()
     new_email = d.get('new_email', '').strip().lower()

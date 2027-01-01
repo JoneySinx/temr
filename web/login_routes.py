@@ -1,17 +1,21 @@
-from urllib.parse import urlencode
 import logging
 import re
 import secrets
 import time
 from collections import deque
+from urllib.parse import urlencode
+
 from aiohttp import web
-from web.web_assets import build_page, form_wrapper, get_auth, get_client_ip
-from utils import temp
+
+from database.users_chats_db import OTPRateLimited, email_filter, get_local_now, web_db
 from info import ADMINS, is_bot_admin
-from database.users_chats_db import email_filter, web_db, get_local_now, OTPRateLimited
+from utils import temp
+from web.http import get_client_ip
+from web.identity import get_auth
+from web.ui import build_page, form_wrapper
 
 logger = logging.getLogger(__name__)
-login_routes = web.RouteTableDef()
+routes = web.RouteTableDef()
 
 MIN_PASSWORD_LEN = 6
 _AUTH_BUCKETS = {}
@@ -69,15 +73,42 @@ def _is_https(req):
     return req.secure or req.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower() == "https"
 
 
-@login_routes.get('/login')
+def _form(endpoint, fields, button, *, telegram_id=None):
+    inputs = []
+    if telegram_id:
+        inputs.append(f'<input type="hidden" name="tg_id" value="{telegram_id}">')
+    for key in fields:
+        label, name, kind, autocomplete = {
+            "id": ("Telegram ID", "tg_id", "number", "off"),
+            "email": ("Email", "email", "email", "email"),
+            "pass": ("Password", "password", "password", "current-password"),
+            "create": ("Create password", "password", "password", "new-password"),
+            "reset": ("New password", "new_password", "password", "new-password"),
+            "otp": ("6-digit code", "otp", "text", "one-time-code"),
+        }[key]
+        extra = ' inputmode="numeric" pattern="[0-9]{6}"' if key == "otp" else ""
+        inputs.append(f'<label>{label}<input name="{name}" type="{kind}" autocomplete="{autocomplete}"{extra} required></label>')
+    return (f'<form action="/api/{endpoint}" method="post">{"".join(inputs)}'
+            f'<button class="submit-btn" type="submit">{button}</button></form>')
+
+
+def _account(req, title, content, links=()):
+    if links:
+        anchors = "".join(f'<a href="/{url}">{text}</a>' for url, text in links)
+        content += f'<nav class="account-links">{anchors}</nav>'
+    card = form_wrapper(title, content, req.query.get("err"), req.query.get("msg"))
+    return build_page(title, card, "login-bg")
+
+
+@routes.get('/login')
 async def login_user(req):
     role, _ = await get_auth(req)
     if role:
         return web.HTTPFound('/dashboard')
-    content = '<form action="/api/login" method="post"><input type="email" name="email" placeholder="Email Address" required><input type="password" name="password" placeholder="Password" required><button class="submit-btn" type="submit">Admin sign in</button></form><div style="margin-top:20px; display:flex; justify-content:space-between; font-size:14px;"><a href="/forgot_password" style="color:var(--muted); text-decoration:none;">Forgot Password?</a><a href="/register" style="color:var(--text); text-decoration:none; font-weight:700;">Admin setup</a></div>'
-    return build_page("Sign In", form_wrapper("Sign In", content, req.query.get('err',''), req.query.get('msg','')), "login-bg")
+    return _account(req, "Sign in", _form("login", ("email", "pass"), "Sign in"),
+                    (("forgot_password", "Forgot password?"), ("register", "Admin setup")))
 
-@login_routes.post('/api/login')
+@routes.post('/api/login')
 async def api_login_user(req):
     d = await req.post()
     ip = _client_ip(req)
@@ -119,12 +150,12 @@ async def api_login_user(req):
         _record_hit(f"login:{ip}:{email}", 300)
     return web.HTTPFound('/login?err=Invalid Email or Password')
 
-@login_routes.get('/register')
+@routes.get('/register')
 async def register_user(req):
-    content = '<form action="/api/register_step1" method="post"><input type="number" name="tg_id" placeholder="Telegram ID (e.g. 123456)" required><input type="email" name="email" placeholder="Email Address" required><input type="password" name="password" placeholder="Create Password" required><button class="submit-btn" type="submit">Send OTP via Telegram</button></form><p style="margin-top:15px; font-size:14px; color:var(--muted)">Already have an account? <a href="/login" style="color:var(--text); text-decoration:none; font-weight:700;">Sign In</a></p>'
-    return build_page("Admin setup", form_wrapper("Admin setup", content, req.query.get('err','')), "login-bg")
+    return _account(req, "Admin setup", _form("register_step1", ("id", "email", "create"), "Send code via Telegram"),
+                    (("login", "Back to sign in"),))
 
-@login_routes.post('/api/register_step1')
+@routes.post('/api/register_step1')
 async def api_register_step1(req):
     d = await req.post()
     try:
@@ -165,7 +196,7 @@ async def api_register_step1(req):
         return web.HTTPFound('/register?err=Failed to send OTP. Please start the Bot first in Telegram PM.')
     return web.HTTPFound(f'/verify_registration?tg_id={tg_id}')
 
-@login_routes.get('/verify_registration')
+@routes.get('/verify_registration')
 async def verify_registration_page(req):
     try:
         tg_id = int(req.query.get('tg_id', ''))
@@ -173,10 +204,10 @@ async def verify_registration_page(req):
             raise ValueError
     except (TypeError, ValueError):
         return web.HTTPFound('/register')
-    content = f'<p style="color:var(--muted); margin-bottom:15px; font-size:14px;">We sent a 6-digit OTP to your Telegram bot PM.</p><form action="/api/register_step2" method="post"><input type="hidden" name="tg_id" value="{tg_id}"><input type="text" name="otp" placeholder="Enter 6-digit OTP" required><button class="submit-btn" type="submit">Verify & Admin setup</button></form>'
-    return build_page("Verify Registration", form_wrapper("Verify OTP", content, req.query.get('err','')), "login-bg")
+    return _account(req, "Verify your account", "<p>Enter the code sent to your Telegram chat.</p>"
+                    + _form("register_step2", ("otp",), "Verify code", telegram_id=tg_id))
 
-@login_routes.post('/api/register_step2')
+@routes.post('/api/register_step2')
 async def api_register_step2(req):
     d = await req.post()
     try:
@@ -207,12 +238,13 @@ async def api_register_step2(req):
         return web.HTTPFound('/login?msg=Account created successfully! Please login.')
     return web.HTTPFound('/register?' + urlencode({'err': msg}))
 
-@login_routes.get('/forgot_password')
+@routes.get('/forgot_password')
 async def forgot_password(req):
-    content = '<p style="color:var(--muted); margin-bottom:15px; font-size:14px;">Enter your Telegram ID to receive an OTP.</p><form action="/api/forgot_password" method="post"><input type="number" name="tg_id" placeholder="Telegram ID" required><button class="submit-btn" type="submit">Send OTP to Telegram</button></form><hr style="border:0; border-top:1px solid var(--border); margin:25px 0;"><form action="/api/reset_password" method="post"><input type="number" name="tg_id" placeholder="Confirm TG ID" required><input type="text" name="otp" placeholder="Enter OTP" required><input type="password" name="new_password" placeholder="New Password" required><button class="submit-btn" style="background:var(--text);color:var(--card);" type="submit">Update Password</button></form>'
-    return build_page("Reset Password", form_wrapper("Reset Password", content, req.query.get('err',''), req.query.get('msg','')), "login-bg")
+    return _account(req, "Reset password", _form("forgot_password", ("id",), "Send code via Telegram")
+                    + "<hr>" + _form("reset_password", ("id", "otp", "reset"), "Update password"),
+                    (("login", "Back to sign in"),))
 
-@login_routes.post('/api/forgot_password')
+@routes.post('/api/forgot_password')
 async def api_forgot_password(req):
     try:
         tg_id = int((await req.post()).get('tg_id'))
@@ -239,7 +271,7 @@ async def api_forgot_password(req):
             logger.warning(f"Forgot-password OTP DM failed for {tg_id}: {e}")
     return web.HTTPFound('/forgot_password?msg=If that Telegram ID is registered and can receive bot messages, an OTP has been sent to your Telegram.')
 
-@login_routes.post('/api/reset_password')
+@routes.post('/api/reset_password')
 async def api_reset_password(req):
     d = await req.post()
     try:

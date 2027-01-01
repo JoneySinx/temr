@@ -1,17 +1,19 @@
-import re
-import html
-import time
 import asyncio
+import html
 import logging
+import re
+import time
 from collections import deque
-from pyrogram import Client, ContinuePropagation, filters, enums
+
+from pyrogram import Client, ContinuePropagation, enums, filters
 from pyrogram.errors import FloodWait
-from input_waiter import wait_for_user_message
+
+from database.indexing import save_files_batch
 from info import ADMINS, LOG_CHANNEL
-from database.ia_filterdb import save_files_batch
+from input_waiter import wait_for_user_message
 from keyboards import ui_button, ui_keyboard
-from utils import temp, get_readable_time
 from Script import script
+from utils import get_readable_time, temp
 
 logger = logging.getLogger(__name__)
 lock = asyncio.Lock()

@@ -1,11 +1,16 @@
+import asyncio
+import html
+import json
+import logging
 import re
-import asyncio, urllib.parse, html, json, logging
+import urllib.parse
+
 from info import URL
+from web.assets import tag
+from web.brand import BRAND_MARKUP, FAVICON_LINKS
+from web.player import build_player_card_html
 from web.utils.custom_dl import TGCustomYield
 from web.utils.media_info import get_media_info, media_mime
-from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
-from web.theme import THEME_JS, THEME_TOKENS, WATCH_SKIN
-from web.player_assets import PLAYER_CSS, PLAYER_JS, build_player_card_html
 
 logger = logging.getLogger(__name__)
 
@@ -14,9 +19,9 @@ _WATCH_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>__HEADING__</title>
 __FAVICON_LINKS__
-<script>__THEME_JS__</script>
+__THEME_JS__
 __TELEGRAM_SCRIPT__
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+__BASE_STYLES__
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{background:var(--bg);font-family:'DM Sans',sans-serif;color:var(--text);min-height:100vh;transition:background .2s,color .2s;}
@@ -35,11 +40,8 @@ body{background:var(--bg);font-family:'DM Sans',sans-serif;color:var(--text);min
 @keyframes fo{from{opacity:1;transform:translateY(0);}to{opacity:0;transform:translateY(12px);}}
 @media(max-width:768px){.logo{font-size:20px;}}
 @media(max-width:500px){.hero-container{padding:76px 10px 30px;}}
-__THEME_TOKENS__
-__BRAND_CSS__
-__PLAYER_CSS__
-__WATCH_SKIN__
 </style>
+__PLAYER_CSS__
 </head>
 <body>
 <div class="navbar">
@@ -65,7 +67,7 @@ __PLAYER_JS__
 </body></html>"""
 
 
-_WATCH_JS = PLAYER_JS + """
+_WATCH_JS = """
 inlinePlayerInitWatch(__WATCH_CONFIG__);
 document.addEventListener('DOMContentLoaded',function(){
 if(window.Telegram&&window.Telegram.WebApp&&typeof window.Telegram.WebApp.initData==='string'&&window.Telegram.WebApp.initData.length>0){
@@ -84,13 +86,11 @@ def _watch_page(title, body, config=None, *, public=False):
     slots = {
         "__HEADING__": title,
         "__TELEGRAM_SCRIPT__": "" if public or config is None else '<script defer src="https://telegram.org/js/telegram-web-app.js"></script>',
-        "__THEME_JS__": THEME_JS,
-        "__THEME_TOKENS__": THEME_TOKENS,
-        "__WATCH_SKIN__": WATCH_SKIN,
-        "__BRAND_CSS__": BRAND_CSS,
+        "__THEME_JS__": tag("theme.js"),
+        "__BASE_STYLES__": tag("tokens.css"),
         "__BRAND_MARKUP__": BRAND_MARKUP,
         "__FAVICON_LINKS__": FAVICON_LINKS,
-        "__PLAYER_CSS__": PLAYER_CSS if config is not None else "",
+        "__PLAYER_CSS__": tag("player.css") + tag("player.js") if config is not None else "",
         "__PLAYER_CARD__": body,
         "__PLAYER_JS__": script,
     }
@@ -132,8 +132,9 @@ async def media_watch(message_id, query="", *, public=False):
             raw_fid = getattr(info, "file_id", None)
             if raw_fid and not public:
                 try:
-                    from database.ia_filterdb import unpack_new_file_id, get_files_by_ids
-                    from web.search_api import _switches_for
+                    from database.files import get_files_by_ids
+                    from database.metadata import unpack_new_file_id
+                    from web.playback import _switches_for
                     origin_fid = unpack_new_file_id(raw_fid)
                     if origin_fid:
                         watch_config["fileId"] = origin_fid

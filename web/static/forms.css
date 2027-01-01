@@ -1,0 +1,5 @@
+.post-studio-header,.profile-studio-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:22px}
+.post-studio-header h1,.profile-studio-head h1{font-size:26px;line-height:1.2;margin:5px 0}
+.post-section,.profile-section{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:14px}
+.post-fields,.profile-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.post-field,.profile-field{display:flex;flex-direction:column;gap:7px;min-width:0;color:var(--text);font-size:12px;font-weight:800}

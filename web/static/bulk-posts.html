@@ -1,0 +1,8 @@
+<main class="bulk-wrap"><a class="back-pill-btn" href="/posts">← Back to posts</a><h1>Posts from groups</h1>
+<p>Load existing groups, review them and publish. Category and description will be left empty for admins to fill later. No posts are created until you confirm.</p>
+<p>Files and labels are copied when published, not kept in sync. Posts previously created by this tool are skipped. Older manually created posts cannot be detected automatically; check for duplicates first.</p>
+<div id="bulkNotice" class="bulk-alert" role="status" aria-live="polite"></div>
+<fieldset id="bulkControls"><section class="bulk-card"><h2>1. Load groups</h2><div class="bulk-bar"><button id="bulkLoad" type="button" class="bulk-btn">Load next 50</button><button id="bulkLoadAll" type="button" class="bulk-btn">Load all groups</button><button id="bulkSelect" type="button" class="bulk-btn">Select all loaded</button><button id="bulkClear" type="button" class="bulk-btn">Clear selection</button></div><p id="bulkCount">No groups loaded.</p></section>
+<section class="bulk-card"><h2>2. Review groups</h2><p>Open Preview to check episode and quality labels. Missing files or changed groups will be skipped for manual review.</p><div id="bulkRows"></div></section>
+<section class="bulk-card"><h2>3. Publish</h2><p>Selected groups with a title will be submitted without category or description. Publication runs in small batches; keep this page open.</p><button id="bulkPublish" type="button" class="bulk-btn primary">Review and publish selected</button> <a href="/posts">View posts</a></section></fieldset>
+<button id="bulkStop" type="button" class="bulk-btn" hidden>Stop after current batch</button></main>

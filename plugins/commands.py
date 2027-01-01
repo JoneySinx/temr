@@ -2,31 +2,37 @@ import asyncio
 import html
 import logging
 import secrets
-from time import monotonic, time as time_now
-from pyrogram import Client, filters, enums
+from time import monotonic
+from time import time as time_now
+
+from pyrogram import Client, enums, filters
 from pyrogram.errors import FloodWait
 from pyrogram.types import LinkPreviewOptions, WebAppInfo
-from keyboards import ui_button, ui_keyboard
 
-from Script import script
-from database.ia_filterdb import (
-    db_count_documents, recycle_file_count, get_file_details, delete_files, preview_source_delete, execute_source_delete_preview,
-    get_directory_counts, get_post_category_counts,
-    get_group_for_file, get_files_by_ids, get_groups_by_ids,
-    sync_master_collection, is_master_sync_running,
+from bot_commands import command_help
+from database.deletion import (
+    delete_files,
+    execute_source_delete_preview,
+    preview_source_delete,
 )
+from database.files import get_file_details, get_files_by_ids
+from database.group_search import get_group_for_file, get_groups_by_ids
+from database.indexing import is_master_sync_running, sync_master_collection
+from database.statistics import count_or, snapshot
 from database.users_chats_db import db
-
 from info import (
-    URL, BIN_CHANNEL, ADMINS,
-    LOG_CHANNEL, IS_STREAM, PM_FILE_DELETE_TIME,
-    PROTECT_CONTENT
+    ADMINS,
+    BIN_CHANNEL,
+    IS_STREAM,
+    LOG_CHANNEL,
+    PM_FILE_DELETE_TIME,
+    PROTECT_CONTENT,
+    URL,
 )
-from utils import (
-    get_settings, get_size, temp,
-    get_readable_time, get_wish, get_seconds
-)
-from stream_security import sign_params, PUBLIC_LINK_TTL, STREAM_TTL, MAX_ADMIN_TTL
+from keyboards import ui_button, ui_keyboard
+from Script import script
+from stream_security import MAX_ADMIN_TTL, PUBLIC_LINK_TTL, STREAM_TTL, sign_params
+from utils import get_readable_time, get_seconds, get_settings, get_size, get_wish, temp
 from web.utils.media_info import prime_media_info
 
 logger = logging.getLogger(__name__)
@@ -97,7 +103,7 @@ async def _send_group_media(client, target, media, **kwargs):
 
 def _clear_web_search_cache():
     try:
-        from web.search_api import _invalidate_search_caches
+        from web.search_cache import _invalidate_search_caches
         _invalidate_search_caches()
     except Exception:
         pass
@@ -107,7 +113,7 @@ async def _cleanup_bot_deleted_files(affected):
     if not affected:
         return True
     try:
-        from web.search_api import cleanup_bot_delete_results
+        from web.file_routes import cleanup_bot_delete_results
         await cleanup_bot_delete_results(affected)
         return True
     except Exception:
@@ -161,47 +167,32 @@ def _file_caption(template, file):
 
 
 async def build_stats_texts():
-    files, deleted = await asyncio.gather(
-        db_count_documents(), recycle_file_count(), return_exceptions=True)
-    f = files if isinstance(files, dict) else {}
-    bin_count = f"{deleted:,}" if isinstance(deleted, int) else "Unavailable"
-
-    (dir_total, dir_actors, dir_apps, dir_web), post_stats = await asyncio.gather(
-        get_directory_counts(),
-        get_post_category_counts(),
-    )
-    post_total, post_movies, post_webseries, post_appvid, post_porn = post_stats
-
-    try:
-        users, chats = await asyncio.gather(
-            db.total_users_count(), db.total_chat_count()
-        )
-    except Exception:
-        users = chats = 0
-
+    counts, chats = await asyncio.gather(snapshot(), count_or(db.total_chat_count()))
+    files, users, directory, posts, deleted = counts
     uptime = get_readable_time(time_now() - temp.START_TIME)
-
-    admin_text = script.STATUS_TXT.format(
-        users, chats,
-        f.get('total', 0),
-        f.get('primary', 0), f.get('primary_thumb', 0),
-        f.get('cloud', 0), f.get('cloud_thumb', 0),
-        f.get('archive', 0), f.get('archive_thumb', 0),
-        f.get('master', 0), f.get('master_thumb', 0),
-        bin_count,
-        dir_total, dir_actors, dir_apps, dir_web,
-        post_total, post_movies, post_webseries, post_appvid, post_porn,
-        f.get('total_thumb', 0), uptime
-    )
-
-    return admin_text
+    rows = [
+        "<b>YourX  ·  Library</b>",
+        f"{users:,} users  ·  {chats:,} groups  ·  Up {uptime}",
+        "",
+        f"<b>{files.get('total', 0):,} files  ·  {files.get('total_thumb', 0):,} thumbnails</b>",
+    ]
+    for key in ("primary", "cloud", "archive", "master"):
+        rows.append(f"{key.title()}  {files.get(key, 0):,}  ·  {files.get(key + '_thumb', 0):,} thumbnails")
+    rows.append(f"Recycle Bin  {deleted:,}" if deleted is not None else "Recycle Bin unavailable")
+    for title, values, labels in (
+        ("Directory", directory, ("Actors", "Apps", "Websites")),
+        ("Posts", posts, ("Movies", "Web Series", "App Video", "Porn")),
+    ):
+        rows.extend(("", f"<b>{title}  ·  {values[0]:,}</b>"))
+        rows.extend(f"{label}  {value:,}" for label, value in zip(labels, values[1:]))
+    return "\n".join(rows)
 
 
 def _main_menu():
     return ui_keyboard([
-        [ui_button("🍿 Open Mini App", web_app=WebAppInfo(url=MINI_APP_URL))],
-        [ui_button("+ Add to Group +", url=f"https://t.me/{temp.U_NAME}?startgroup=start")],
-        [ui_button("👨‍🚒 Help Menu", callback_data="help"), ui_button("📊 Global Stats", callback_data="stats")]
+        [ui_button("▶ Open library", web_app=WebAppInfo(url=MINI_APP_URL))],
+        [ui_button("＋ Add to group", url=f"https://t.me/{temp.U_NAME}?startgroup=start")],
+        [ui_button("Commands", callback_data="help"), ui_button("📊 Statistics", callback_data="stats")]
     ])
 
 
@@ -579,7 +570,7 @@ async def stats(_, message):
         await msg.edit(stats_text, reply_markup=ui_keyboard(buttons))
 
     except Exception as ex:
-        await msg.edit(f"❌ **System Error during Stats generation:**\n\n<code>{html.escape(str(ex))}</code>\n\n_Please check your script.py placeholders._")
+        await msg.edit(f"❌ **System Error during Stats generation:**\n\n<code>{html.escape(str(ex))}</code>")
 
 
 # Confirmations are intentionally process-local: a restart invalidates them safely.
@@ -793,26 +784,21 @@ async def ui_cb(client, query):
 
     elif data == "help":
         text = script.HELP_TXT.format(query.from_user.mention)
-        btn = [[ui_button("👨‍💻 Common Commands", callback_data="user_cmds")]]
-        btn[0].append(ui_button("👮‍♂️ Admin Commands", callback_data="admin_cmds"))
-        btn.append([ui_button("⬅️ Back Menu", callback_data="back_start")])
-        buttons_markup = ui_keyboard(btn)
+        buttons_markup = ui_keyboard([
+            [ui_button("Getting started", callback_data="user_cmds"),
+             ui_button("Administration", callback_data="admin_cmds")],
+            [ui_button("‹ Home", callback_data="back_start")],
+        ])
 
-    elif data == "user_cmds":
-        text = script.COMMON_COMMAND_TXT
-        btn = [[ui_button("⬅️ Back Menu", callback_data="help")]]
-        buttons_markup = ui_keyboard(btn)
-
-    elif data == "admin_cmds":
-        text = script.ADMIN_COMMAND_TXT
-        btn = [[ui_button("⬅️ Back Menu", callback_data="help")]]
-        buttons_markup = ui_keyboard(btn)
+    elif data in ("user_cmds", "admin_cmds"):
+        text = command_help(data == "admin_cmds")
+        buttons_markup = ui_keyboard([[ui_button("‹ Commands", callback_data="help")]])
 
     elif data == "stats":
         try:
             text = await build_stats_texts()
             buttons_markup = ui_keyboard(
-                [[ui_button("⬅️ Back Menu", callback_data="back_start")]]
+                [[ui_button("‹ Home", callback_data="back_start")]]
             )
         except Exception as ex:
             logger.error(f"Stats callback failed: {ex}")

@@ -1,0 +1,17 @@
+<main class="pl-page">
+ <div class="pl-side-head"><h1>Playlists</h1>
+ <div class="search-box media-tools"><div class="search-wrap pl-list-search" id="plListSearchRow"><input id="plListSearch" class="search-input" type="search" placeholder="Search playlists…" maxlength="120" autocomplete="off" aria-label="Search playlists"><span class="search-spinner" aria-hidden="true"></span></div>
+ __VIEW_SWITCH__<button type="button" id="plCreateToggle" class="pl-btn primary" aria-expanded="false" aria-controls="plCreate">＋ New playlist</button></div></div>
+ <form id="plCreate" class="pl-create" hidden><label for="plName">Playlist name</label><input id="plName" class="pl-input" maxlength="120" placeholder="Enter a name" required><p class="pl-hint">The name cannot be changed later.</p><div class="pl-create-actions"><button type="submit" id="plCreateSubmit" class="pl-btn primary">Create</button><button type="button" id="plCreateCancel" class="pl-btn">Cancel</button></div></form>
+ <div id="plNotice" class="pl-state" role="status" aria-live="polite"></div>
+ <div id="plGrid" class="pl-grid" aria-label="Your playlists">
+  <div id="plList" class="pl-list"><p class="pl-list-empty">Loading…</p></div>
+  <div id="plDetail" class="pl-detail" hidden>
+    <div class="pl-detail-head"><div class="pl-detail-copy"><h2><button type="button" id="plTitle" class="pl-title-toggle" aria-expanded="true" aria-controls="plDetail">Playlist</button><span class="pl-detail-hint" aria-hidden="true">⌃</span></h2><p id="plMeta" class="pl-muted"></p></div><div class="pl-detail-actions"><button type="button" id="plPlayAll" class="pl-btn primary">▶ Play all</button><button type="button" id="plDelete" class="pl-btn danger">Delete</button></div></div>
+    <section class="pl-section" aria-labelledby="plAddHeading"><div class="pl-section-heading"><h3 id="plAddHeading">Add videos</h3></div><div class="pl-search-wrap"><span class="pl-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg></span><input id="plSearch" class="pl-input" type="search" autocomplete="off" placeholder="Search videos..." aria-label="Search library videos"></div><div id="plResults" class="pl-results" hidden></div></section>
+    <section class="pl-section" aria-labelledby="plQueueHeading"><div class="pl-toolbar"><div class="pl-section-heading"><h3 id="plQueueHeading">Videos</h3></div><div class="pl-toolbar-actions"><label class="pl-toggle"><input type="checkbox" id="plAutoplay" checked> Play next</label></div></div><div id="plVideos" class="pl-videos res-grid"></div></section>
+   </div>
+ </div>
+ <div id="plEmpty" class="pl-empty">Select a playlist to see its videos.</div>
+ <button type="button" id="plMore" class="pl-btn pl-more" hidden>Load more</button>
+</main>

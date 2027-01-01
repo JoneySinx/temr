@@ -1,14 +1,23 @@
-import os, secrets, logging, gc, ctypes, asyncio, time
+import asyncio
+import ctypes
+import gc
+import logging
+import os
+import secrets
+import time
 from contextlib import aclosing
 from urllib.parse import quote, urlencode
+
 from aiohttp import web
 from pyrogram.errors import FileReferenceExpired
-from web.utils.custom_dl import TGCustomYield
-from web.utils.render_template import media_watch
-from web.utils.media_info import get_media_info, media_mime
-from web.web_assets import get_auth, get_client_ip
-from web.login_routes import login_user
+
 from stream_security import verify
+from web.http import get_client_ip
+from web.identity import get_auth
+from web.login_routes import login_user
+from web.utils.custom_dl import TGCustomYield
+from web.utils.media_info import get_media_info, media_mime
+from web.utils.render_template import media_watch
 
 routes = web.RouteTableDef()
 PUBLIC_WATCH = "/share/watch/{message_id}"

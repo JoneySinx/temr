@@ -1,176 +1,19 @@
 import asyncio
+
 from aiohttp import web
-from web.web_assets import build_page, get_auth
-from database.ia_filterdb import (
-    db_count_documents, get_directory_counts, get_post_category_counts,
-    get_saved_group_counts, recycle_file_count,
-)
+
+from database.statistics import count_or, snapshot
+from database.store import get_saved_group_counts
 from database.users_chats_db import db as user_db
+from web.assets import tag
+from web.identity import require_session
+from web.ui import build_page
 
-stats_routes = web.RouteTableDef()
+routes = web.RouteTableDef()
 
-_STATS_CSS = """<style>
- 
-.stats-page{margin:auto;padding:26px clamp(12px,4vw,40px) 52px;color:var(--text);font-variant-numeric:tabular-nums}
-.stats-page *{box-sizing:border-box;min-width:0}
-.stats-page :is(h1,h2,h3,h4,p){margin:0;line-height:1.25;letter-spacing:-.02em}
-.stats-page svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.stats-head,.card-top,.card-title,.operation-line,.collection-meta,.legend-item,.legend-label,.bin-summary{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.stats-head{margin-bottom:18px}.stats-head h1{font-size:clamp(21px,4vw,32px)}
-.stats-eyebrow{color:var(--brand-ink);font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin-bottom:5px}
-.stats-page :is(button,.stats-refresh){display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:9px 14px;font-family:inherit;font-size:13px;font-weight:700;border:1px solid var(--border);border-radius:12px;text-decoration:none;background:var(--card);color:var(--text);cursor:pointer;flex-shrink:0}
-.stats-page :is(button,a):hover{border-color:var(--brand-ink)}
-.stats-page :focus-visible{outline:3px solid var(--brand-ink);outline-offset:2px}
-.overview-panel{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:24px;padding:clamp(18px,3vw,32px);border-radius:22px;background:radial-gradient(ellipse at top left,var(--brand-soft),transparent 65%),var(--card);color:var(--text);border:1px solid var(--border);box-shadow:var(--surface-shadow)}
-.overview-label{font-size:14px;font-weight:700}
-.overview-value{font-size:clamp(36px,6vw,58px);letter-spacing:-.05em;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
-.overview-note{color:var(--muted);font-size:13px;margin-top:5px}
-.overview-side{display:flex;align-items:center;gap:clamp(16px,3vw,32px)}
-.distribution-ring{--diameter:clamp(94px,12vw,142px);width:var(--diameter);height:var(--diameter);border-radius:50%;display:grid;place-items:center;flex:none;background:conic-gradient(var(--source-primary) var(--p),var(--source-cloud) var(--p) var(--pc),var(--source-archive) var(--pc))}
-.distribution-ring.is-empty{background:var(--border)}
-.distribution-ring span{width:78%;height:78%;border-radius:50%;background:var(--bg2);display:grid;place-items:center;color:var(--brand-ink)}
-.distribution-ring svg{width:34%;height:34%}
-.distribution-legend{flex:1;display:grid;gap:10px;font-size:13px}
-.legend-label{justify-content:start;color:var(--text)}.legend-value{font-weight:800}
-.legend-dot{width:9px;height:9px;border-radius:50%;background:var(--tone)}
-.dist-primary{--tone:var(--source-primary)}.dist-cloud{--tone:var(--source-cloud)}.dist-archive{--tone:var(--source-archive)}.dist-master{--tone:var(--brand-ink)}
-.section-heading{margin:26px 0 12px}.section-heading h2{font-size:20px}
-.collection-grid{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr))}
-.stats-card{border:1px solid var(--border);background:var(--card);padding:18px;border-radius:18px;box-shadow:0 4px 14px #090d1806;overflow-wrap:anywhere}
-.collection-card{background:linear-gradient(140deg,color-mix(in srgb,var(--tone) 10%,transparent),transparent 60%),var(--card)}
-.card-title{justify-content:start}.card-title h3{font-size:15px}
-.stat-icon{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--tone,var(--accent)) 20%,transparent);flex:none}
-.collection-number{font-size:clamp(24px,3vw,32px);line-height:1.2;font-weight:800;letter-spacing:-.04em;margin:13px 0 3px}
-.card-caption,.collection-meta,.bin-summary small,.detail-description,.cache-status,.operation-line,.stats-footnote{font-size:12px;line-height:1.5;color:var(--muted)}
-.collection-meta strong,.operation-line strong{color:var(--text)}
-.meter{height:6px;background:var(--bg3);overflow:hidden;border-radius:8px;margin:13px 0}
-.meter span,.meter-fill{display:block;height:100%;border-radius:inherit;background:var(--tone,var(--accent))}
-.bin-summary{margin-top:12px;padding:14px 18px;flex-wrap:wrap}.bin-summary small{display:block}.bin-summary strong{font-size:21px;margin-left:auto}
-.stats-page .bin-summary a{background:var(--bg3);margin-left:8px}
-.community-grid .collection-meta+.collection-meta{margin-top:6px}
-.community-grid .card-title{min-height:38px}
-.community-grid .collection-meta{gap:3px 8px;flex-wrap:wrap}
-.group-scan{margin-top:14px;display:grid;grid-template-columns:1fr auto;gap:6px 20px;align-items:center}
-.group-scan button{grid-area:1/2/4/3}
-.group-scan .cache-status{font-weight:700;color:var(--text)}
-.operations-grid .card-title{min-height:38px}
-.operation-card{display:flex;flex-direction:column}
-.operation-card .card-caption{margin-bottom:6px}
-.operation-card .meter{margin:10px 0}
-.operation-card .cache-status{margin-top:8px}
-.operation-card .storage-retry{margin-top:12px}
-.operation-card .detail-description{margin:14px 0}
-.meter-fill{width:0;background:var(--source-primary)}.storage-warning{color:var(--brand-ink)}
-.operation-card:has(.storage-warning) .meter-fill{background:var(--accent)}
-.stats-page .storage-retry:not(.visible),.cache-status:empty{display:none}
-.stats-page #group-rescan{background:var(--accent);color:white;border:none}
-.stats-page #flushBtn{margin-top:auto;background:var(--bg3);color:var(--text)}.stats-page #flushBtn:hover{border-color:var(--tone)}.stats-page button:disabled{opacity:.65;cursor:wait}
-.cache-status.error{color:var(--brand-ink)}.stats-footnote{margin-top:16px}
-@media(max-width:860px){
-.collection-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+_STATS_CSS = tag("stats.css")
 
-}
-@media(max-width:650px){
-.overview-panel,.operations-grid{grid-template-columns:1fr}
-.overview-panel{gap:18px}.overview-side{border-top:1px solid var(--border);padding-top:16px;gap:24px}
-.group-scan{grid-template-columns:1fr;gap:10px}.group-scan button{grid-area:auto}
-.stats-page #group-rescan{width:100%}.stats-card{padding:15px}
-.collection-grid{gap:10px}.collection-card{padding:12px}
-.stat-icon{width:26px;height:26px;border-radius:8px}.stat-icon svg{width:16px}
-.collection-card h3{font-size:14px}.collection-meta{flex-wrap:wrap;gap:4px}
-.bin-summary small{max-width:145px}.stats-page .bin-summary a{margin:0;padding:8px}
-}
-@media(max-width:390px){
-.community-grid .card-title{flex-direction:column;align-items:flex-start;min-height:70px;gap:6px}
-.community-grid h3{font-size:13px}
-.stats-page .stats-head a{font-size:0;gap:0;padding:10px}
-.stats-page .bin-summary a{width:100%}.collection-meta{font-size:11px}
-}
-</style>"""
-
-_STATS_JS = """<script>
-(function(){
-  var retry = document.getElementById('storage-retry');
-  var value = document.getElementById('db-used-val');
-  var bar = document.getElementById('db-prog-bar');
-  var pct = document.getElementById('db-pct-val');
-  var limit = document.getElementById('db-limit-val');
-  var pending = false;
-  async function loadDbStats(){
-    if(pending)return;
-    pending=true;retry.classList.remove('visible');value.textContent='Loading…';
-    try{
-      var r=await fetch('/api/db_stats');
-      var d=await r.json();
-      if(!r.ok || !d.used || typeof d.percent !== 'number' || !Number.isFinite(d.percent))throw new Error('Storage unavailable');
-      var n=Math.max(0,Math.min(100,Number(d.percent)));
-      value.textContent=d.used;limit.textContent=d.total || '512.0 MB';
-      pct.textContent=n+'%';bar.style.width=n+'%';
-      value.classList.toggle('storage-warning',n>85);pct.classList.toggle('storage-warning',n>85);
-    }catch(e){value.textContent='Unavailable';pct.textContent='—';bar.style.width='0%';value.classList.remove('storage-warning');pct.classList.remove('storage-warning');retry.classList.add('visible');}
-    finally{pending=false;}
-  }
-  retry.addEventListener('click',loadDbStats);
-  loadDbStats();
-})();
-(function(){
-  var button=document.getElementById('group-rescan'),status=document.getElementById('group-scan-status');
-  var timer=null, generation=0;
-  function message(text,error){status.textContent=text;status.classList.toggle('error',!!error);}
-  function schedule(id,delay){timer=setTimeout(function(){poll(id);},delay);}
-  async function poll(id){
-    try{
-      var r=await fetch('/api/group/scan_status',{cache:'no-store'});
-      var s=await r.json();
-      if(!r.ok||!s||typeof s.running!=='boolean')throw new Error('Status unavailable');
-      if(id!==generation)return;
-      if(s.running){
-        button.disabled=true;button.textContent='Scanning…';
-        message((s.total?'Scan in progress · ':'')+(s.phase==='starting'||!s.phase?'Starting scan':s.phase)+(s.total?' ('+(s.scanned||0)+' / '+s.total+' files)':'…'),false);
-        schedule(id,2000);
-      }else{
-        button.disabled=false;button.textContent='Rescan auto groups';
-        if(s.error)message('Scan failed or stopped: '+s.error+'. You can retry.',true);
-        else if(s.finished)message('Scan complete: '+(s.created||0)+' groups created, '+(s.added||0)+' files added'+(s.skipped_big?' · '+s.skipped_big+' oversized groups skipped':'')+'. Refresh this page to update counts.',false);
-        else message('Ready to scan.',false);
-      }
-    }catch(e){
-      if(id!==generation)return;
-      button.disabled=false;button.textContent='Rescan auto groups';
-      message('Could not check scan status. Retrying; a running scan will not be started twice.',true);
-      schedule(id,5000);
-    }
-  }
-  button.addEventListener('click',async function(){
-    if(button.disabled||!await appConfirm('Start scan', 'Scan the Master collection for automatic groups? This may take several minutes.'))return;
-    var id=++generation;clearTimeout(timer);button.disabled=true;button.textContent='Starting…';message('Starting scan…',false);
-    try{
-      var r=await fetch('/api/group/scan_all',{method:'POST'}),d=await r.json().catch(function(){return {};});
-      if(!r.ok||d.error||(!d.started&&!d.running))throw new Error(d.error||'Could not start scan');
-      if(id!==generation)return;
-      message(d.started?'Scan started.':'A scan is already running.',false);
-      poll(id);
-    }catch(e){
-      if(id!==generation)return;
-      button.disabled=false;button.textContent='Rescan auto groups';
-      message('Could not start scan: '+(e.message||'Please try again')+'. Checking status again shortly.',true);
-      schedule(id,5000);
-    }
-  });
-  poll(generation);
-})();
-async function triggerCacheFlush(){
-  var btn=document.getElementById('flushBtn'),status=document.getElementById('flush-status');
-  if(btn.disabled)return;
-  btn.disabled=true;status.textContent='Clearing cache…';
-  try{
-    var r=await fetch('/api/flush_cache',{method:'POST'}),d=await r.json().catch(()=>({}));
-    if(!r.ok||!d.success||d.error)throw new Error('Cache clear failed');
-    status.textContent='Cache cleared successfully.';
-  }catch(e){status.textContent='Could not clear cache. Please try again.';}
-  finally{btn.disabled=false;}
-}
-</script>"""
+_STATS_JS = tag("stats.js")
 
 _ICON = {
     'refresh': '<path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 12-2L20 12M4 12l2.5 5a7 7 0 0 0 12-2"/>',
@@ -218,33 +61,15 @@ async def _get_total_plays():
     return stats_doc.get("total_web_plays", 0) if stats_doc else 0
 
 
-@stats_routes.get('/stats')
+@routes.get('/stats')
 async def stats(req):
-    role, _ = await get_auth(req)
-    if role != 'admin':
-        return web.HTTPFound('/dashboard')
+    role, _ = await require_session(req)
 
-    default_s = {'total': 0, 'primary': 0, 'cloud': 0, 'archive': 0, 'master': 0,
-                 'primary_thumb': 0, 'cloud_thumb': 0, 'archive_thumb': 0, 'master_thumb': 0, 'total_thumb': 0}
-
-    async def _safe(coro, default):
-        try:
-            return await coro
-        except Exception:
-            return default
-
-    (s, users, total_plays, logged_in_today,
-     (tot_dir, act_dir, app_dir, web_dir), post_stats, group_stats, deleted) = await asyncio.gather(
-        _safe(db_count_documents(), default_s),
-        _safe(user_db.total_users_count(), 0),
-        _safe(_get_total_plays(), 0),
-        _safe(user_db.get_today_logged_in_users_count(), 0),
-        _safe(get_directory_counts(), (0, 0, 0, 0)), _safe(get_post_category_counts(), (0, 0, 0, 0, 0)),
-        _safe(get_saved_group_counts(), None),
-        _safe(recycle_file_count(), None),
+    counts, total_plays, logged_in_today, group_stats = await asyncio.gather(
+        snapshot(), count_or(_get_total_plays()), count_or(user_db.get_today_logged_in_users_count()),
+        count_or(get_saved_group_counts(), None),
     )
-    if not isinstance(s, dict):
-        s = default_s
+    s, users, (tot_dir, act_dir, app_dir, web_dir), post_stats, deleted = counts
     post_total, post_movies, post_webseries, post_appvid, post_porn = post_stats
     post_other = post_total - post_movies - post_webseries - post_appvid - post_porn
     p_tot, c_tot, a_tot = s.get('primary', 0), s.get('cloud', 0), s.get('archive', 0)

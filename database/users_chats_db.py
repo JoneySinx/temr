@@ -1,18 +1,26 @@
-import re
-from pymongo.errors import DuplicateKeyError
 import asyncio
-import logging
 import hashlib
 import hmac
+import logging
+import re
 import secrets
 import time
 import weakref
 from datetime import datetime, timedelta, timezone
-from pymongo import ReturnDocument
 from zoneinfo import ZoneInfo
-from pymongo import AsyncMongoClient
-from info import (DATABASE_URL, DATABASE_NAME, FILE_CAPTION,
-                  SPELL_CHECK, PROTECT_CONTENT, AUTO_DELETE, TIME_ZONE)
+
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+
+from database.store import mongo_client
+from info import (
+    AUTO_DELETE,
+    DATABASE_NAME,
+    FILE_CAPTION,
+    PROTECT_CONTENT,
+    SPELL_CHECK,
+    TIME_ZONE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -187,14 +195,7 @@ class WebAuthDB:
 
 class Database:
     def __init__(self):
-        self.client = AsyncMongoClient(
-            DATABASE_URL,
-            minPoolSize=2,
-            maxPoolSize=15,
-            maxIdleTimeMS=300000,
-            waitQueueTimeoutMS=10000,
-            serverSelectionTimeoutMS=5000
-        )
+        self.client = mongo_client()
         self.db = self.client[DATABASE_NAME]
 
         self.users, self.groups = self.db.Users, self.db.Groups
@@ -274,33 +275,30 @@ class Database:
     async def get_settings(self, gid):
         return {**self.df_set, **((await self.groups.find_one({"id": int(gid)}, {"settings": 1})) or {}).get("settings", {})}
 
+    async def _setting(self, key, default):
+        doc = await self.settings.find_one({"id": key}, {"value": 1})
+        return (doc or {}).get("value", default)
+
+    async def _save_setting(self, key, value):
+        await self.settings.update_one({"id": key}, {"$set": {"value": value}}, upsert=True)
+
     async def get_send_all_enabled(self):
-        doc = await self.settings.find_one({"id": "send_all_enabled"}, {"value": 1})
-        return True if not doc else bool(doc.get("value", True))
+        return bool(await self._setting("send_all_enabled", True))
 
     async def set_send_all_enabled(self, enabled):
-        await self.settings.update_one(
-            {"id": "send_all_enabled"},
-            {"$set": {"value": bool(enabled)}},
-            upsert=True,
-        )
+        await self._save_setting("send_all_enabled", bool(enabled))
 
     SEARCH_MODES = ("master", "primary", "cloud", "archive", "all")
 
     async def get_search_mode(self):
-        doc = await self.settings.find_one({"id": "search_mode"}, {"value": 1})
-        val = str((doc or {}).get("value") or "").strip().lower()
+        val = str(await self._setting("search_mode", "master")).strip().lower()
         return val if val in self.SEARCH_MODES else "master"
 
     async def set_search_mode(self, mode):
         mode = str(mode or "").strip().lower()
         if mode not in self.SEARCH_MODES:
             raise ValueError(f"Invalid search mode: {mode}")
-        await self.settings.update_one(
-            {"id": "search_mode"},
-            {"$set": {"value": mode}},
-            upsert=True,
-        )
+        await self._save_setting("search_mode", mode)
 
     async def get_stream_secret(self):
         secret = secrets.token_urlsafe(32)

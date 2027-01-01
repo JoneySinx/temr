@@ -5,9 +5,9 @@ from collections import OrderedDict
 from pyrogram.file_id import FileId
 
 from info import BIN_CHANNEL
+from shared_work import shared_read
 from utils import temp
 from web.utils.custom_dl import TGCustomYield
-from shared_work import shared_read
 
 _TTL = 300
 _MAX = 256
