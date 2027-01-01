@@ -97,17 +97,26 @@ class WebAuthDB:
         self.col = db["web_users"]
         self.sessions = db["web_sessions"]
 
-    async def create_user(self, tg_id, email, password):
+    async def registration_exists(self, tg_id, email):
+        return (
+            await self.col.find_one(
+                {"$or": [{"tg_id": tg_id}, {"email": email_filter(email)}]}, {"_id": 1}
+            )
+            is not None
+        )
+
+    async def prepare_registration(self, password):
+        return await _password_work(hash_password, password)
+
+    async def finish_registration(self, tg_id, email, password_hash):
         email = email.strip().lower()
-        if await self.col.find_one(
-            {"$or": [{"tg_id": tg_id}, {"email": email_filter(email)}]}, {"_id": 1}
-        ):
+        if await self.registration_exists(tg_id, email):
             return False, "Telegram ID or Email already registered!"
 
         user_data = {
             "tg_id": tg_id,
             "email": email,
-            "password": await _password_work(hash_password, password),
+            "password": password_hash,
             "joined_date": get_local_now(),
         }
         try:

@@ -9,7 +9,9 @@ import hashlib
 from contextvars import ContextVar
 import html
 import ipaddress
-import orjson
+import json
+from datetime import date, time as clock_time
+from uuid import UUID
 from aiohttp import web
 from temr.config import ADMINS, is_bot_admin
 from temr.common import temp
@@ -17,12 +19,31 @@ from temr.database.users_chats_db import web_db
 from temr.web.player_assets import PLAYER_UI
 
 
+def _json_default(value):
+    if isinstance(value, (date, clock_time)):
+        return value.isoformat()
+    if isinstance(value, UUID):
+        return str(value)
+    raise TypeError(f"Unsupported JSON type: {type(value).__name__}")
+
+
 def fast_json(data):
-    return orjson.dumps(data).decode("utf-8")
+    return json.dumps(
+        data,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+        default=_json_default,
+    )
+
+
+def script_json(data):
+    """Serialize a value inside an HTML script element."""
+    return fast_json(data).replace("<", r"\u003c")
 
 
 def fast_json_response(data, status=200, headers=None):
-    body = orjson.dumps(data)
+    body = fast_json(data).encode("utf-8")
     res = web.Response(
         body=body, status=status, content_type="application/json", headers=headers
     )
@@ -1181,7 +1202,7 @@ async def _session_auth(token, prefix=""):
         try:
             session = await web_db.get_session(s_user)
             if session:
-                temp.USER_SESSIONS[s_user] = session
+                temp.cache_session(s_user, session)
         except Exception:
             session = None
     if not session or session["expiry"] <= time.time():

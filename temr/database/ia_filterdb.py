@@ -12,6 +12,7 @@ import asyncio
 import time
 import uuid
 from . import spelling
+from .membership import available_members
 import weakref
 
 from struct import pack
@@ -2288,19 +2289,9 @@ async def _restore_group_membership(snapshot, original, fid):
             await leave_ungrouped()
         return
 
-    live = {fid}
-    for member in snapshot.get("file_ids") or []:
-        if str(member) == fid:
-            continue
-        if await groups.find_one({"file_ids": member}, {"_id": 1}):
-            continue
-        copies = [
-            doc
-            for col in source_file_collections().values()
-            if (doc := await col.find_one({"_id": member}, {"group_auto_excluded": 1}))
-        ]
-        if copies and not any(doc.get("group_auto_excluded") for doc in copies):
-            live.add(str(member))
+    live = await available_members(
+        groups, source_file_collections().values(), snapshot.get("file_ids") or [], fid
+    )
     if len(live) < 2:
         await leave_ungrouped()
         return
@@ -2753,22 +2744,25 @@ async def purge_recycle_file(recycle_id, *, send_to_channel=True):
         return False
 
 
-async def get_file_details(file_id):
-    try:
-        for col in [primary, cloud, archive]:
+_file_reads = {}
+
+
+async def _find_file(file_id):
+    for col in (primary, cloud, archive, _master_col()):
+        if col is not None:
             doc = await col.find_one({"_id": file_id}, FILE_PROJECTION)
             if doc:
-                doc["file_id"] = doc["_id"]
                 return doc
-        mcol = _master_col()
-        if mcol is not None:
-            doc = await mcol.find_one({"_id": file_id}, FILE_PROJECTION)
-            if doc:
-                doc["file_id"] = doc["_id"]
-                return doc
-        return None
-    except Exception as e:
-        logger.error(f"get_file_details error: {e}")
+    return None
+
+
+async def get_file_details(file_id):
+    """Share only simultaneous reads. Never retain a stale result after edits."""
+    try:
+        doc = await shared_read(_file_reads, file_id, _find_file, file_id)
+        return {**doc, "file_id": doc["_id"]} if doc else None
+    except Exception as exc:
+        logger.error("File lookup failed (%s)", type(exc).__name__)
         return None
 
 

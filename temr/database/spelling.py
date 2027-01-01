@@ -12,20 +12,29 @@ def tokenize(text, max_words):
 
 
 def score(words, title):
-    title_words = tokenize(title, 32)
-    if not title_words:
+    tokens = set(tokenize(title, 32))
+    if not tokens or not words:
         return 0.0
-    scores = []
+    total = 0.0
     for word in words:
-        best = max(
-            SequenceMatcher(None, word, token, autojunk=False).ratio()
-            for token in title_words
-        )
+        if word in tokens:
+            total += 1
+            continue
+        best = 0.0
+        for token in tokens:
+            # Even a perfect match of the shorter string cannot exceed this bound.
+            if 2 * min(len(word), len(token)) < max(best, 0.65) * (
+                len(word) + len(token)
+            ):
+                continue
+            matcher = SequenceMatcher(None, word, token, autojunk=False)
+            if matcher.quick_ratio() >= max(best, 0.65):
+                best = max(best, matcher.ratio())
         if best < 0.65:
             return 0.0
-        scores.append(best)
-    score = sum(scores) / len(scores)
-    return score if score >= 0.72 else 0.0
+        total += best
+    average = total / len(words)
+    return average if average >= 0.72 else 0.0
 
 
 def fragments(words):

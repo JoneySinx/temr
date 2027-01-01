@@ -279,7 +279,7 @@ async def logout(req):
             except Exception:
                 pass
         res.del_cookie(name, path="/")
-    return res
+    raise res
 
 
 @dashboard_routes.get("/health")

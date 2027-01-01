@@ -15,6 +15,7 @@ from temr.web.web_assets import (
     build_page,
     get_auth,
     fast_json,
+    script_json,
     DIRECTORY_FILTER_CSS,
     DEFAULT_MEDIA_MODE,
     render_category_picker,
@@ -473,7 +474,7 @@ async def actor_profile_display(req):
     )
 
     tags_json_payload = html.escape(fast_json(tags_list))
-    gallery_json_payload = fast_json(gallery_urls)
+    gallery_json_payload = script_json(gallery_urls)
     safe_bio = html.escape(actor.get("bio", ""))
     bio_html = (
         safe_bio

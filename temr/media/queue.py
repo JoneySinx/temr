@@ -19,53 +19,66 @@ async def background_send(method, **kwargs):
 
 class MediaQueue:
     def __init__(self):
-        self.pending = []
+        self.pending = {}
         self.busy = set()
         self.ready = {}
-        self.changed = asyncio.Event()
+        self.timer = None
         self.next_send = 0.0
         self.interval = 0.10
         self.chat_interval = 1.0
 
-    def wake(self):
-        self.changed.set()
-        self.changed = asyncio.Event()
+    def _dispatch(self):
+        """One timer per queue. Wake only the selected sender."""
+        if self.timer is not None:
+            self.timer.cancel()
+            self.timer = None
+        if not self.pending or len(self.busy) >= 4:
+            return
+        now = monotonic()
+        deadline = float("inf")
+        selected = None
+        for future, (peer, background, queued) in self.pending.items():
+            if future.done() or peer in self.busy:
+                continue
+            ready = max(self.next_send, self.ready.get(peer, 0))
+            if ready > now:
+                deadline = min(deadline, ready)
+                continue
+            if selected is None:
+                selected = future
+            # FIFO within each class. Old background work regains normal priority.
+            if not background or now - queued >= 8:
+                selected = future
+                break
+        if selected is None:
+            if deadline < float("inf"):
+                self.timer = asyncio.get_running_loop().call_later(
+                    deadline - now, self._dispatch
+                )
+            return
+        peer, _, _ = self.pending.pop(selected)
+        self.busy.add(peer)
+        self.next_send = now + self.interval
+        self.ready[peer] = now + self.chat_interval
+        selected.set_result(None)
+        if self.pending and len(self.busy) < 4:
+            self.timer = asyncio.get_running_loop().call_later(
+                self.interval, self._dispatch
+            )
 
     async def acquire(self, peer):
-        ticket = (peer, _background.get(), monotonic(), object())
-        self.pending.append(ticket)
-        self.wake()
+        ticket = asyncio.get_running_loop().create_future()
+        self.pending[ticket] = (peer, _background.get(), monotonic())
+        if self.timer is None or self.next_send <= monotonic():
+            self._dispatch()
         try:
-            while True:
-                now = monotonic()
-                # Age queued work so sustained playback cannot starve posters.
-                eligible = [t for t in self.pending if t[0] not in self.busy]
-                deadline = None
-                if eligible and len(self.busy) < 4:
-                    deadline = max(
-                        self.next_send, min(self.ready.get(t[0], 0) for t in eligible)
-                    )
-                    if deadline <= now:
-                        winner = min(
-                            (t for t in eligible if self.ready.get(t[0], 0) <= now),
-                            key=lambda t: (t[1] and now - t[2] < 8, t[2]),
-                        )
-                        if winner is ticket:
-                            self.busy.add(peer)
-                            self.next_send = now + self.interval
-                            self.ready[peer] = now + self.chat_interval
-                            return
-                        deadline = None
-                try:
-                    await asyncio.wait_for(
-                        self.changed.wait(),
-                        None if deadline is None else deadline - now,
-                    )
-                except asyncio.TimeoutError:
-                    pass
-        finally:
-            self.pending.remove(ticket)
-            self.wake()
+            await ticket
+        except asyncio.CancelledError:
+            if self.pending.pop(ticket, None) is None:
+                # Cancelled after selection but before the sender resumed.
+                self.busy.discard(peer)
+            self._dispatch()
+            raise
 
     async def send(self, peer, invoke, max_wait=15):
         for attempt in range(2):
@@ -88,4 +101,4 @@ class MediaQueue:
                 if len(self.ready) > 256:
                     now = monotonic()
                     self.ready = {k: v for k, v in self.ready.items() if v > now}
-                self.wake()
+                self._dispatch()

@@ -214,17 +214,25 @@ class TGCustomYield:
         # already fetched block. Reuse only the same authenticated FileId.
         now = time.monotonic()
         size = limit
+        task = None
         while size <= _MAX_BLOCK:
             start = offset - offset % size
-            cached = self._recent_chunks.get((props, start, size))
-            if cached and cached[0] > now:
-                cut = offset - start
-                return cached[1][cut : cut + limit]
+            key = (props, start, size)
+            cached = self._recent_chunks.get(key)
+            if cached:
+                if cached[0] > now:
+                    cut = offset - start
+                    return memoryview(cached[1])[cut : cut + limit]
+                del self._recent_chunks[key]
+            # Power-of-two alignment guarantees the larger block covers this read.
+            task = self._chunk_reads.get(key)
+            if task is not None:
+                break
             size *= 2
 
-        key = (props, offset, limit)
-        task = self._chunk_reads.get(key)
         if task is None:
+            start, size = offset, limit
+            key = (props, start, size)
             task = asyncio.create_task(self._get_chunk(ms, loc, offset, limit))
             task.readers = 0
             self._chunk_reads[key] = task
@@ -232,9 +240,10 @@ class TGCustomYield:
         try:
             data = await asyncio.shield(task)
             # A short block is reusable only if it reaches the known EOF.
-            if data and (len(data) == limit or offset + len(data) == file_size):
+            if data and (len(data) == size or start + len(data) == file_size):
                 self._recent_chunks[key] = (time.monotonic() + 15, data)
-            return data
+            cut = offset - start
+            return memoryview(data)[cut : cut + limit]
         finally:
             task.readers -= 1
             if not task.readers:
@@ -252,7 +261,7 @@ class TGCustomYield:
         pending = deque()
 
         def schedule():
-            while len(pending) < PREFETCH:
+            while len(pending) < min(PREFETCH, FETCH_CONCURRENCY):
                 block = next(blocks, None)
                 if block is None:
                     break
@@ -269,8 +278,10 @@ class TGCustomYield:
                 chunk = await task
                 if len(chunk) < end:
                     raise RuntimeError("Telegram returned an incomplete media block")
-                schedule()
+                # Include the block being written in the configured window.
                 yield chunk[begin:end]
+                del chunk, task
+                schedule()
         finally:
             for task, _, _ in pending:
                 task.cancel()

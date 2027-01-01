@@ -30,3 +30,29 @@ for `{"status":"alive"}`. Check startup logs separately for Telegram and MongoDB
   CSS and JavaScript live in `temr/web/templates/`.
 - `tests/routes.txt` records method and path order from the original app.
   Review changes to this snapshot when routes or hashed assets change.
+
+## Integration and performance checks
+
+Run `TEMR_TEST_LOCAL_MONGO=1 python -m unittest discover -s tests -v`
+with a disposable MongoDB server on 127.0.0.1 port 27029. This test creates
+and drops its own randomly named database. It covers group restoration,
+registration with simulated OTP delivery, password verification, session
+reload and logout. The default suite skips this one test.
+
+Run `python scripts/check_live.py` with the deployment environment to check
+MongoDB ping and collection read access, Telegram Bot API identity, and
+Pyrogram authentication separately. The script uses an in-memory Telegram
+session, sends no messages and exits unsuccessfully if any check fails.
+Atlas SRV URLs require SRV and TXT DNS resolution and direct database
+connectivity. Pyrogram requires MTProto connectivity even when HTTPS works.
+
+The web login forms accept up to 16 KiB and emails up to 320 characters.
+Login attempts count against process-local limits while verification is
+pending. A successful login releases its IP reservation. The session cache
+holds at most 5,000 entries and reloads evicted sessions from MongoDB.
+Group restoration uses MongoDB expression projections (MongoDB 4.4+).
+
+Streaming uses the smaller of STREAM_PREFETCH and STREAM_FETCH_CONCURRENCY
+as the per-stream block window, including the block being written. Both
+default to two. The offline stream tests simulate Telegram reads and check
+byte ranges and overlapping requests. They do not measure network throughput.

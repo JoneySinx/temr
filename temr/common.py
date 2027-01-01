@@ -1,4 +1,5 @@
 import asyncio
+from collections import OrderedDict
 import logging
 import weakref
 from lru import LRU
@@ -23,7 +24,15 @@ class temp(object):
     SEND_ALL_ENABLED = True
     SEARCH_MODE = "master"
     PM_FILES = {}
-    USER_SESSIONS = {}
+    USER_SESSIONS = OrderedDict()
+
+    @classmethod
+    def cache_session(cls, sid, session):
+        cls.USER_SESSIONS[sid] = session
+        cls.USER_SESSIONS.move_to_end(sid)
+        if len(cls.USER_SESSIONS) > 5000:
+            cls.USER_SESSIONS.popitem(last=False)
+
     REG_PENDING = {}
 
 
