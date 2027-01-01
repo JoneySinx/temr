@@ -11,16 +11,19 @@ PLAYER_CSS = r'''
   }
 }
 @keyframes playerExit{
-  to{opacity:0}
+  0%,30%{opacity:1}
+  100%{opacity:0}
 }
 @keyframes playerEaseOut{
-  to{transform:scale(.96)}
+  from{transform:translateY(0) scale(1)}
+  to{transform:translateY(7vh) scale(.81)}
 }
 .inline-player-backdrop.is-closing:not([hidden]){
-  animation:playerExit 180ms ease-out both;
+  --exit-time:360ms;
+  animation:playerExit var(--exit-time) ease-in-out both;
 }
 .inline-player-backdrop.is-closing:not([hidden]) > .inline-player-card{
-  animation:playerEaseOut 180ms ease-out both;
+  animation:playerEaseOut var(--exit-time) cubic-bezier(.35,0,.65,1) both;
 }
 @keyframes playerDim{
   from{opacity:0}
@@ -200,7 +203,11 @@ function closeInlinePlayer(){
     if(inlinePlayerAbort){inlinePlayerAbort.abort();inlinePlayerAbort=null;}
     inlinePlayerFileId='';inlinePlayerSwitches=null;inlinePlayerEpisode='';
     if(video)video.pause();
-    function finishClose(){
+    function finishClose(event){
+        if(event && (event.target!==modal || event.animationName!=='playerExit'))return;
+        clearTimeout(inlinePlayerCloseTimer);
+        modal.removeEventListener('animationend',finishClose);
+        modal._finishClose=null;
         modal.hidden=true;
         modal.inert=false;
         modal.classList.remove('is-closing');
@@ -213,7 +220,10 @@ function closeInlinePlayer(){
     if(!playerMotionEnabled()){finishClose();return;}
     modal.inert=true;
     modal.classList.add('is-closing');
-    inlinePlayerCloseTimer=setTimeout(finishClose,180);
+    modal._finishClose=finishClose;
+    modal.addEventListener('animationend',finishClose);
+    // Recover if the browser suppresses animationend.
+    inlinePlayerCloseTimer=setTimeout(finishClose,650);
 }
 function inlinePlayerStreamUrl(download){
     if(!download)return '';
@@ -511,6 +521,10 @@ async function openInlinePlayer(fileId,title,recycle,activeCollection){
     inlinePlayerWatch=null;
     if(inlinePlayerAbort)inlinePlayerAbort.abort();
     clearTimeout(inlinePlayerCloseTimer);
+    if(modal._finishClose){
+        modal.removeEventListener('animationend',modal._finishClose);
+        modal._finishClose=null;
+    }
     modal.inert=false;
     modal.classList.remove('is-closing');
     if(modal.hidden){inlinePlayerPreviousFocus=document.activeElement;inlinePlayerOverflow=document.body.style.overflow;document.body.style.overflow='hidden';}
