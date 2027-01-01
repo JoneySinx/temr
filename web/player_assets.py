@@ -13,16 +13,14 @@ PLAYER_CSS = r'''
 @keyframes playerExit{
   to{opacity:0}
 }
-@keyframes playerCollapse{
-  0%{clip-path:inset(0 round 14px)}
-  68%{clip-path:inset(0 32% round 16px)}
-  100%{clip-path:inset(18% 32% round 16px)}
+@keyframes playerEaseOut{
+  to{transform:scale(.96)}
 }
 .inline-player-backdrop.is-closing:not([hidden]){
-  animation:playerExit 240ms ease-in both;
+  animation:playerExit 180ms ease-out both;
 }
 .inline-player-backdrop.is-closing:not([hidden]) > .inline-player-card{
-  animation:playerCollapse 240ms ease-in-out both;
+  animation:playerEaseOut 180ms ease-out both;
 }
 @keyframes playerDim{
   from{opacity:0}
@@ -215,7 +213,7 @@ function closeInlinePlayer(){
     if(!playerMotionEnabled()){finishClose();return;}
     modal.inert=true;
     modal.classList.add('is-closing');
-    inlinePlayerCloseTimer=setTimeout(finishClose,240);
+    inlinePlayerCloseTimer=setTimeout(finishClose,180);
 }
 function inlinePlayerStreamUrl(download){
     if(!download)return '';
