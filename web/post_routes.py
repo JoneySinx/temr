@@ -1,12 +1,11 @@
-import io, time, html, re, hashlib
+import time, html, re, hashlib
 from urllib.parse import urlsplit
 import asyncio
 import aiohttp
 from aiohttp import web
 from bson.objectid import ObjectId
 from pymongo.errors import DuplicateKeyError
-from utils import temp
-from info import MEDIA_STORAGE_CHANNEL
+from web.utils.telegram import upload_photo
 from database.ia_filterdb import posts as posts_col, lookup_file_documents
 from web.media_urls import file_thumbnail
 from web.web_assets import flash_message, build_page, get_auth, fast_json
@@ -346,21 +345,14 @@ async def process_multipart_post(req, action="publish"):
         post_data["videos"].append({"file_id": vid, "heading": vheading or "Download Links", "custom_name": vname})
 
     if cover:
-        img_bytes = cover
-        with io.BytesIO(img_bytes) as img_buf:
-            img_buf.name = "cover.jpg"
-            msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buf)
-        if not msg or not msg.photo:
+        tg_id = await upload_photo(cover, "cover.jpg")
+        if not tg_id:
             raise PostUploadError('Cover image upload failed. Please retry.')
-        tg_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
         post_data["cover_image"] = f"TG_ID:{tg_id}"
     for img_bytes in screenshots:
-        with io.BytesIO(img_bytes) as img_buf:
-            img_buf.name = f"ss_{int(time.time())}.jpg"
-            msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buf)
-        if not msg or not msg.photo:
+        tg_id = await upload_photo(img_bytes, f"ss_{int(time.time())}.jpg")
+        if not tg_id:
             raise PostUploadError('Screenshot upload failed. Please retry.')
-        tg_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
         uploaded_screenshots.append(f"TG_ID:{tg_id}")
     tasks = []
     if post_data["cover_image"] and "ibb.co" in post_data["cover_image"]:

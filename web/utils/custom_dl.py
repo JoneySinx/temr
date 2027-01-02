@@ -3,13 +3,24 @@ import logging
 import os
 import time
 from collections import deque
+from dataclasses import dataclass
 from lru import LRU
 
-from pyrogram import Client, utils, raw
+from pyrogram import Client, utils
 import pyrogram.errors as _herr
 from pyrogram.errors import FloodWait
 from pyrogram.file_id import FileId, FileType, ThumbnailSource
+from pyrogram.raw.functions.upload.get_file import GetFile
+from pyrogram.raw.types.input_document_file_location import InputDocumentFileLocation
+from pyrogram.raw.types.input_peer_channel import InputPeerChannel
+from pyrogram.raw.types.input_peer_chat import InputPeerChat
+from pyrogram.raw.types.input_peer_photo_file_location import InputPeerPhotoFileLocation
+from pyrogram.raw.types.input_peer_user import InputPeerUser
+from pyrogram.raw.types.input_photo_file_location import InputPhotoFileLocation
+from pyrogram.raw.types.upload.file import File as UploadFile
+
 from utils import temp
+from web.utils.telegram import require_bot
 
 logger = logging.getLogger(__name__)
 
@@ -72,15 +83,18 @@ def range_blocks(first, length):
         pos = stop
 
 
+@dataclass(slots=True)
+class _ChunkRead:
+    task: asyncio.Task[bytes]
+    readers: int = 0
+
+
 class TGCustomYield:
     _session_locks = {}
     # At most eight 1 MiB blocks. FileId identity scopes reuse to the exact
     # metadata object returned by the authenticated media lookup.
     _recent_chunks = LRU(8)
-    _chunk_reads = {}
-
-    def __init__(self):
-        self.main_bot = temp.BOT
+    _chunk_reads: dict[tuple[FileId, int, int], _ChunkRead] = {}
 
     async def generate_media_session(self, c: Client, d: FileId):
         # Kurigram publishes the session before startup and authorization
@@ -126,17 +140,21 @@ class TGCustomYield:
 
     @staticmethod
     async def get_location(f: FileId):
+        if f.media_id is None:
+            raise ValueError("Missing Telegram media ID")
         if f.file_type == FileType.CHAT_PHOTO:
+            if f.chat_id is None or f.chat_access_hash is None:
+                raise ValueError("Incomplete Telegram chat photo reference")
             if f.chat_id > 0:
-                peer = raw.types.InputPeerUser(user_id=f.chat_id, access_hash=f.chat_access_hash)
+                peer = InputPeerUser(user_id=f.chat_id, access_hash=f.chat_access_hash)
             elif f.chat_access_hash == 0:
-                peer = raw.types.InputPeerChat(chat_id=-f.chat_id)
+                peer = InputPeerChat(chat_id=-f.chat_id)
             else:
-                peer = raw.types.InputPeerChannel(
+                peer = InputPeerChannel(
                     channel_id=utils.get_channel_id(f.chat_id),
                     access_hash=f.chat_access_hash
                 )
-            return raw.types.InputPeerPhotoFileLocation(
+            return InputPeerPhotoFileLocation(
                 peer=peer,
                 photo_id=f.media_id,
                 big=f.thumbnail_source in (
@@ -144,19 +162,21 @@ class TGCustomYield:
                     getattr(ThumbnailSource, "CHAT_PHOTO_BIG_LEGACY", ThumbnailSource.CHAT_PHOTO_BIG),
                 ),
             )
+        if f.access_hash is None:
+            raise ValueError("Incomplete Telegram media reference")
         if f.file_type == FileType.PHOTO:
-            return raw.types.InputPhotoFileLocation(
+            return InputPhotoFileLocation(
                 id=f.media_id, access_hash=f.access_hash,
                 file_reference=f.file_reference, thumb_size=f.thumbnail_size
             )
-        return raw.types.InputDocumentFileLocation(
+        return InputDocumentFileLocation(
             id=f.media_id, access_hash=f.access_hash,
             file_reference=f.file_reference, thumb_size=f.thumbnail_size
         )
 
     async def _get_chunk(self, ms, loc, offset, limit) -> bytes:
         global _fetch_cooldown_until
-        query = raw.functions.upload.GetFile(location=loc, offset=offset, limit=limit)
+        query = GetFile(location=loc, offset=offset, limit=limit)
         use_invoke = hasattr(ms, "invoke")
         attempts = 2 if use_invoke else 4
         for attempt in range(attempts):
@@ -172,7 +192,7 @@ class TGCustomYield:
                         wait = int(getattr(e, "value", None) or getattr(e, "seconds", 0) or 0)
                         _fetch_cooldown_until = max(_fetch_cooldown_until, time.monotonic() + wait + 0.5)
                         raise
-                if isinstance(r, raw.types.upload.File):
+                if isinstance(r, UploadFile):
                     return r.bytes
                 logger.warning(f"GetFile unexpected response {type(r).__name__} @ {offset}")
                 return b""
@@ -202,12 +222,12 @@ class TGCustomYield:
             size *= 2
 
         key = (props, offset, limit)
-        task = self._chunk_reads.get(key)
-        if task is None:
-            task = asyncio.create_task(self._get_chunk(ms, loc, offset, limit))
-            task.readers = 0
-            self._chunk_reads[key] = task
-        task.readers += 1
+        read = self._chunk_reads.get(key)
+        if read is None:
+            read = _ChunkRead(asyncio.create_task(self._get_chunk(ms, loc, offset, limit)))
+            self._chunk_reads[key] = read
+        read.readers += 1
+        task = read.task
         try:
             data = await asyncio.shield(task)
             # A short block is reusable only if it reaches the known EOF.
@@ -215,8 +235,8 @@ class TGCustomYield:
                 self._recent_chunks[key] = (time.monotonic() + 15, data)
             return data
         finally:
-            task.readers -= 1
-            if not task.readers:
+            read.readers -= 1
+            if not read.readers:
                 self._chunk_reads.pop(key, None)
                 if not task.done():
                     task.cancel()
@@ -225,8 +245,8 @@ class TGCustomYield:
                     task.exception()
 
     async def yield_file(self, props: FileId, first: int, length: int, file_size: int):
-        ms = await self.generate_media_session(self.main_bot, props)
         loc = await self.get_location(props)
+        ms = await self.generate_media_session(require_bot(), props)
         blocks = range_blocks(first, length)
         pending = deque()
 

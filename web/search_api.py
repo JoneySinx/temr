@@ -40,6 +40,7 @@ from database.ia_filterdb import (
     propagate_file_fields, reconcile_manual_resolution, search_groups, unpack_new_file_id,
 )
 from web.utils.media_info import get_media_info, prime_media_info
+from web.utils.telegram import TelegramConnecting, download_image, require_bot, upload_photo
 from shared_work import shared_read, shared_task
 from media_probe import probe_telegram_file, should_probe_media
 from database.users_chats_db import db
@@ -92,13 +93,7 @@ async def catalog_image(key, *, cache=True):
             _catalog_cache.move_to_end(key)
             return _catalog_cache[key]
         async with thumb_semaphore:
-            file_data = await temp.BOT.download_media(key, in_memory=True)
-            if not file_data:
-                return None
-            try:
-                body = file_data.getvalue()
-            finally:
-                file_data.close()
+            body = await download_image(require_bot(), key)
         if cache and body and len(body) <= 512 * 1024:
             _catalog_cache[key] = body
             while len(_catalog_cache) > 24:
@@ -153,7 +148,7 @@ async def _store_poster(target_collection, col_name, fid, existing, thumb_id, im
         with io.BytesIO(img_bytes) as photo_buf:
             photo_buf.name = f"thumb_{fid}.jpg"
             uploaded = await background_send(
-                temp.BOT.send_photo,
+                require_bot().send_photo,
                 chat_id=MEDIA_STORAGE_CHANNEL, photo=photo_buf
             )
         fields = library_db.stored_thumbnail_fields(uploaded) or fields
@@ -201,7 +196,7 @@ def _schedule_preview_repair(col, fid, existing, msg, image, cache_key):
     async def work():
         try:
             async with _preview_worker:
-                changed = await repair_web_preview(temp.BOT, col, fid, existing, msg, image)
+                changed = await repair_web_preview(require_bot(), col, fid, existing, msg, image)
                 if changed and not image:
                     thumb_cache.pop(cache_key, None)
         except Exception:
@@ -229,6 +224,10 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
             cached_val = thumb_cache[cache_key]
             return None if cached_val == "NO_THUMB" else cached_val
 
+        client = temp.BOT
+        if client is None:
+            return None
+
         async def _fetch():
             if col_name not in FILE_COLLECTIONS:
                 thumb_cache[cache_key] = "NO_THUMB"
@@ -253,9 +252,8 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                 saved_thumb_id = existing["thumb_url"].replace("TG_ID:", "")
                 try:
                     async with thumb_semaphore:
-                        file_data = await temp.BOT.download_media(saved_thumb_id, in_memory=True)
-                    if file_data:
-                        img_bytes = file_data.getvalue()
+                        img_bytes = await download_image(client, saved_thumb_id)
+                    if img_bytes:
                         thumb_cache[cache_key] = img_bytes
                         if indexed_preview:
                             _schedule_preview_repair(target_collection, fid, existing, None, img_bytes, cache_key)
@@ -278,7 +276,7 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                 msg = None
                 try:
                     msg = await background_send(
-                        temp.BOT.send_cached_media, chat_id=BIN_CHANNEL, file_id=existing.get("file_ref") or fid
+                        client.send_cached_media, chat_id=BIN_CHANNEL, file_id=existing.get("file_ref") or fid
                     )
                     await db.add_to_delete_queue(BIN_CHANNEL, msg.id, 5)
                     media = msg_media(msg) or getattr(msg, "video", None) or getattr(msg, "document", None)
@@ -286,10 +284,7 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                     img_bytes = None
                     if thumb_id:
                         try:
-                            file_data = await temp.BOT.download_media(thumb_id, in_memory=True)
-                            if file_data:
-                                with file_data:
-                                    img_bytes = file_data.getvalue()
+                            img_bytes = await download_image(client, thumb_id)
                         except FloodWait:
                             raise
                         except Exception:
@@ -331,7 +326,7 @@ async def _backfill_media_meta(col, fid, existing, msg):
                 fresh_ref = getattr(media, "file_id", None) or existing.get("file_ref")
                 if fresh_ref:
                     probed = await probe_telegram_file(
-                        temp.BOT, fresh_ref,
+                        require_bot(), fresh_ref,
                         file_size=existing.get("file_size", 0) or 0,
                         file_name=str(existing.get("file_name", "")),
                     )
@@ -2174,8 +2169,11 @@ async def api_watch_switch(req):
         return respond({"error": "Invalid request."}, status=400)
     if not isinstance(data, dict):
         return respond({"error": "Invalid request."}, status=400)
+    raw_mid = data.get("mid")
+    if isinstance(raw_mid, bool) or not isinstance(raw_mid, (str, int)):
+        return respond({"error": "Invalid message id."}, status=400)
     try:
-        mid = int(data.get("mid"))
+        mid = int(raw_mid)
     except (TypeError, ValueError, OverflowError):
         return respond({"error": "Invalid message id."}, status=400)
     e = data.get("e")
@@ -2258,11 +2256,6 @@ async def _prepare_stream(client, fid, count_play):
     else:
         await cleanup
     return msg
-
-
-class TelegramConnecting(RuntimeError):
-    def __init__(self):
-        super().__init__("Telegram client is still connecting. Please retry in a few seconds.")
 
 
 async def _tunnel_stream(fid: str, mode: str, *, resolve: bool = True) -> str:
@@ -3611,15 +3604,9 @@ async def api_group_upload_thumb(req):
                 row["episode_detected_label"] == episode for row in await _episode_rows(group))):
             return _target_changed_response()
 
-        with io.BytesIO(image_bytes) as buf:
-            buf.name = "group_poster.jpg"
-            msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=buf)
-        if not msg or not msg.photo:
+        new_id = await upload_photo(image_bytes, "group_poster.jpg")
+        if not new_id:
             return web.json_response({"error": "Telegram Node failed!"}, status=500, dumps=fast_json)
-        try:
-            new_id = msg.photo.sizes[-1].file_id if getattr(msg.photo, "sizes", None) else msg.photo.file_id
-        except Exception:
-            new_id = msg.photo.file_id
 
         revision = uuid.uuid4().hex
         fields: dict = {"thumb_url": f"TG_ID:{new_id}", "thumb_revision": revision}
@@ -3678,8 +3665,7 @@ async def _get_or_fetch_group_thumb(gid, cache_key, episode=""):
             if not tu.startswith("TG_ID:"):
                 return None
             try:
-                fd = await temp.BOT.download_media(tu.removeprefix("TG_ID:"), in_memory=True)
-                img = fd.getvalue() if fd else None
+                img = await download_image(require_bot(), tu.removeprefix("TG_ID:"))
             except Exception as e:
                 logger.warning(f"group thumb fetch failed: {e}")
                 return None
@@ -3714,21 +3700,9 @@ async def api_upload_thumb(req):
 
         cache_k = f"{collection_field}:{file_id_field}"
 
-        with io.BytesIO(image_bytes) as img_buffer:
-            img_buffer.name = "poster.jpg"
-            msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buffer)
-
-        if not msg or not msg.photo:
+        new_thumb_id = await upload_photo(image_bytes, "poster.jpg")
+        if not new_thumb_id:
             return web.json_response({"error": "Telegram Node failed!"}, status=500, dumps=fast_json)
-
-        try:
-            new_thumb_id = (
-                msg.photo.sizes[-1].file_id
-                if hasattr(msg.photo, "sizes") and msg.photo.sizes
-                else msg.photo.file_id
-            )
-        except Exception:
-            new_thumb_id = msg.photo.file_id
 
         db_save_value = f"TG_ID:{new_thumb_id}"
         revision = uuid.uuid4().hex

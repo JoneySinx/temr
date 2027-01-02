@@ -8,6 +8,7 @@ from pyrogram import Client, ContinuePropagation, filters, enums
 from pyrogram.errors import FloodWait
 from media_queue import flood_wait_seconds
 from input_waiter import wait_for_user_message
+from bot_commands import ADMIN_FILTER
 from info import ADMINS, LOG_CHANNEL
 from database.ia_filterdb import save_files_batch
 from keyboards import ui_button, ui_keyboard
@@ -318,7 +319,7 @@ async def index_files(bot, query):
             await query.answer('This job is already running or finished.', show_alert=False)
 
 
-@Client.on_message(filters.private & filters.user(ADMINS) & (filters.forwarded | filters.text))
+@Client.on_message(filters.private & ADMIN_FILTER & (filters.forwarded | filters.text))
 async def auto_index(bot, message):
     origin = getattr(message, "forward_origin", None)
     forward_chat = getattr(origin, "chat", None)

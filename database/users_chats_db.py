@@ -269,6 +269,8 @@ class Database:
         row = await self.groups.find_one_and_update(
             {"id": int(gid)}, update, projection={"settings": 1},
             upsert=True, return_document=ReturnDocument.AFTER)
+        if row is None or not isinstance(row.get("settings"), dict):
+            raise RuntimeError("Group settings update returned no settings")
         return {**self.df_set, **row["settings"]}
 
     async def get_settings(self, gid):
@@ -309,6 +311,8 @@ class Database:
             {"$setOnInsert": {"value": secret}},
             upsert=True, return_document=ReturnDocument.AFTER,
         )
+        if doc is None:
+            raise RuntimeError("Stream settings update returned no record")
         return doc["value"]
 
     async def get_banned(self):

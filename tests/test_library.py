@@ -1,4 +1,5 @@
 """Offline regression checks. Run with python -m unittest discover -s tests."""
+import asyncio
 import io
 import os
 import unittest
@@ -7,6 +8,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from pymongo.errors import OperationFailure
 from pyrogram.errors import FloodWait
+from pyrogram.file_id import FileId, FileType
 
 import library_maintenance as repair
 from media_queue import flood_wait_seconds
@@ -19,7 +21,9 @@ with patch.dict(os.environ, API_ID="1", API_HASH="test", BOT_TOKEN="1:test", ADM
     from web.grouping import duration_seconds
     from web.recycle_routes import _failure_details
     from web.stream_routes import parse_range
-    from web.utils.custom_dl import range_blocks
+    from utils import temp
+    from web.utils.custom_dl import TGCustomYield, range_blocks
+    from web.utils.telegram import TelegramConnecting, download_image, require_bot, upload_photo
 
 
 class LibraryTests(unittest.TestCase):
@@ -67,7 +71,10 @@ class LibraryTests(unittest.TestCase):
         for header, start, length in [(None, 0, size), ("bytes=-10", size-10, 10),
                                       ("bytes=65535-1048576", 65535, 983042),
                                       ("bytes=123-", 123, size-123)]:
-            first, last, count, partial = parse_range(header, size)
+            parsed = parse_range(header, size)
+            if parsed is None:
+                self.fail(f"Valid range was rejected: {header}")
+            first, last, count, partial = parsed
             self.assertEqual((first, count, partial), (start, length, bool(header)))
             pos = first
             for offset, limit, left, right in range_blocks(first, count):
@@ -111,3 +118,62 @@ class MediaTests(unittest.IsolatedAsyncioTestCase):
             decode.return_value = b"frame"
             self.assertEqual(await worker._thumbnail_bytes(None, doc, media, "video", {}), b"frame")
             decode.assert_awaited_once_with(None, "video", 8192, {})
+
+    async def test_grouped_previews_close_all_buffers(self):
+        previews = [io.BytesIO(), io.BytesIO(b"image"), io.BytesIO(b"another")]
+        client = SimpleNamespace(download_media=AsyncMock(return_value=previews))
+        with patch.object(temp, "BOT", client):
+            self.assertEqual(await download_image(require_bot(), "preview"), b"image")
+        self.assertTrue(all(buf.closed for buf in previews))
+
+    async def test_photo_upload_accepts_current_and_legacy_sizes(self):
+        photo = SimpleNamespace(file_id="main")
+        legacy = SimpleNamespace(file_id="small", sizes=[SimpleNamespace(file_id="large")])
+        for result, expected in [(photo, "main"), (legacy, "large"), (None, None)]:
+            send = AsyncMock(return_value=SimpleNamespace(photo=result))
+            with patch.object(temp, "BOT", SimpleNamespace(send_photo=send)):
+                self.assertEqual(await upload_photo(b"photo", "cover.jpg"), expected)
+            send.assert_awaited_once()
+            self.assertTrue(send.await_args_list[0].kwargs["photo"].closed)
+
+    async def test_disconnected_bot(self):
+        with patch.object(temp, "BOT", None):
+            with self.assertRaises(TelegramConnecting):
+                require_bot()
+            self.assertIsNone(await upload_photo(b"photo", "cover.jpg"))
+
+    async def test_incomplete_file_references(self):
+        for file_id in (
+            FileId(file_type=FileType.VIDEO, dc_id=2),
+            FileId(file_type=FileType.PHOTO, dc_id=2, media_id=11),
+            FileId(file_type=FileType.CHAT_PHOTO, dc_id=2, media_id=11, chat_id=-42),
+        ):
+            with self.assertRaises(ValueError):
+                await TGCustomYield.get_location(file_id)
+        # Zero identifies a basic group and must not be treated as a missing hash.
+        group = FileId(file_type=FileType.CHAT_PHOTO, dc_id=2, media_id=11,
+                       chat_id=-42, chat_access_hash=0)
+        location = await TGCustomYield.get_location(group)
+        self.assertEqual(getattr(location, "photo_id", None), 11)
+
+    async def test_cancel_one_of_two_readers(self):
+        reader = TGCustomYield()
+        file_id = FileId(file_type=FileType.VIDEO, dc_id=2, media_id=1, access_hash=2)
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def fetch(*args):
+            started.set()
+            await release.wait()
+            return b"data"
+
+        with patch.object(reader, "_get_chunk", side_effect=fetch) as fetch_chunk:
+            first = asyncio.create_task(reader._read_chunk(file_id, None, None, 0, 4))
+            second = asyncio.create_task(reader._read_chunk(file_id, None, None, 0, 4))
+            await asyncio.wait_for(started.wait(), 2)
+            first.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await first
+            release.set()
+            self.assertEqual(await asyncio.wait_for(second, 2), b"data")
+            fetch_chunk.assert_awaited_once()
+        self.assertNotIn((file_id, 0, 4), reader._chunk_reads)

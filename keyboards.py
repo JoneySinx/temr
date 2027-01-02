@@ -29,7 +29,7 @@ def _word_hit(text: str, words: tuple[str, ...]) -> bool:
     return any(re.search(rf"(?<![a-z]){re.escape(word)}(?![a-z])", text) for word in words)
 
 
-def style_for(text: str = "", action: str | bytes = "") -> enums.ButtonStyle:
+def style_for(text: str = "", action: str | bytes | None = "") -> enums.ButtonStyle:
     if isinstance(action, bytes):
         action = action.decode("utf-8", "ignore")
     probe = f"{text or ''} {action or ''}".lower()

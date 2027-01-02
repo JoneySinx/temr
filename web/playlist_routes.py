@@ -2,9 +2,11 @@
 import logging
 import re
 import time
+from collections.abc import Awaitable, Callable
 from functools import wraps
 
 from aiohttp import web
+from aiohttp.typedefs import Handler
 from bson import ObjectId
 from web.web_assets import build_page, fast_json, get_auth, DEFAULT_MEDIA_MODE
 from web import search_api
@@ -30,7 +32,7 @@ def _oid(raw):
         return None
 
 
-def _playlist_item(handler):
+def _playlist_item(handler: Callable[..., Awaitable[web.Response]]) -> Handler:
     """Keep item access and optimistic version checks identical across routes."""
     @wraps(handler)
     async def checked(req):

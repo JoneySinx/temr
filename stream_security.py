@@ -44,7 +44,7 @@ def _sig(mid: int, exp: int, *, public=False) -> str:
     return base64.urlsafe_b64encode(mac[:16]).decode().rstrip("=")
 
 
-def sign_params(mid: int, ttl=STREAM_TTL, *, public=False) -> str:
+def sign_params(mid: int, ttl: int | None = STREAM_TTL, *, public=False) -> str:
     exp = 0 if ttl is None else int(time.time()) + int(ttl)
     return f"e={exp}&s={_sig(mid, exp, public=public)}"
 

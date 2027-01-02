@@ -6,6 +6,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+from typing import TypedDict
 
 logger = logging.getLogger(__name__)
 
@@ -286,7 +287,20 @@ def _ebml_float(buf):
     return None
 
 
-def _walk_ebml(buf, pos, end, st, depth=0):
+class _MkvState(TypedDict, total=False):
+    scale: int
+    dur: float | None
+    dw: int
+    dh: int
+    pw: int
+    ph: int
+    in_video: bool
+    video_seen: bool
+    video_done: bool
+    done: bool
+
+
+def _walk_ebml(buf, pos, end, st: _MkvState, depth=0):
     if depth > 8 or st.get("done"):
         return
     in_video = st.get("in_video", False)
@@ -332,7 +346,7 @@ def _walk_ebml(buf, pos, end, st, depth=0):
         pos = elem_end
 
 
-def _ebml_leaf(eid, buf, start, end, st, in_video):
+def _ebml_leaf(eid, buf, start, end, st: _MkvState, in_video):
     ln = end - start
     if ln <= 0 or ln > 16:
         return
@@ -381,19 +395,15 @@ def parse_mkv(data):
             pos += ln2
             if eid == _SEGMENT:
                 seg_end = end if size < 0 else min(pos + size, end)
-                st = {"scale": None, "dur": None}
+                st: _MkvState = {}
                 _walk_ebml(data, pos, seg_end, st)
                 dw, dh = st.get("dw", 0), st.get("dh", 0)
                 if dw and dh:
                     w, h = dw, dh
                 else:
                     w, h = st.get("pw", 0), st.get("ph", 0)
-                dur = None
-                if st.get("dur"):
-                    try:
-                        dur = float(st["dur"]) * float(st.get("scale") or 1000000) / 1e9
-                    except Exception:
-                        dur = None
+                ticks = st.get("dur")
+                dur = ticks * st.get("scale", 1000000) / 1e9 if ticks else None
                 return (w or 0, h or 0, dur)
             if size < 0:
                 return (0, 0, None)

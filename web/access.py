@@ -3,6 +3,7 @@ import secrets
 import time
 
 from aiohttp import web
+from aiohttp.typedefs import Handler
 
 from database.users_chats_db import web_db
 from web import search_api
@@ -66,30 +67,33 @@ a{color:white;background:#cf0017;padding:12px 20px;border-radius:9px;text-decora
 
 
 @web.middleware
-async def admin_access(req, handler):
-    if req.match_info.http_exception is not None:
-        return await handler(req)
-    route = req.match_info.route.resource.canonical
+async def admin_access(request: web.Request, handler: Handler) -> web.StreamResponse:
+    if request.match_info.http_exception is not None:
+        return await handler(request)
+    resource = request.match_info.route.resource
+    if resource is None:
+        raise web.HTTPNotFound()
+    route = resource.canonical
     # The two share handlers require a file-specific public signature.
     if route in _ENTRY or handler is telegram_media or route in PUBLIC_MEDIA_ROUTES:
-        return await handler(req)
-    if req.headers.get('X-Telegram-Init-Data'):
-        role, uid = await search_api.get_user_role(req)
+        return await handler(request)
+    if request.headers.get('X-Telegram-Init-Data'):
+        role, uid = await search_api.get_user_role(request)
         if role != 'admin':
             raise web.HTTPForbidden(headers=_PRIVATE)
-        req['verified_telegram_admin'] = uid
+        request['verified_telegram_admin'] = uid
     else:
-        role, _ = await get_auth(req)
+        role, _ = await get_auth(request)
         if role != 'admin' and route in _MEDIA:
-            role, _ = await get_media_auth(req)
+            role, _ = await get_media_auth(request)
     if role == 'admin':
-        return await handler(req)
-    if req.method == 'GET' and route in _MEDIA and 'text/html' in req.headers.get('Accept', ''):
+        return await handler(request)
+    if request.method == 'GET' and route in _MEDIA and 'text/html' in request.headers.get('Accept', ''):
         response = web.Response(text=_LAUNCH, content_type='text/html', headers=_PRIVATE)
-        if route != '/miniapp' and len(str(req.rel_url)) <= 512:
-            response.set_cookie('admin_return', str(req.rel_url), httponly=True,
-                                secure=_is_https(req), samesite='Lax', max_age=300, path='/api/login')
+        if route != '/miniapp' and len(str(request.rel_url)) <= 512:
+            response.set_cookie('admin_return', str(request.rel_url), httponly=True,
+                                secure=_is_https(request), samesite='Lax', max_age=300, path='/api/login')
         return response
-    if route in _MEDIA or route.startswith('/api/') or route == '/setup_stream' or req.method != 'GET':
+    if route in _MEDIA or route.startswith('/api/') or route == '/setup_stream' or request.method != 'GET':
         raise web.HTTPForbidden(headers=_PRIVATE)
     raise web.HTTPFound('/login', headers=_PRIVATE)

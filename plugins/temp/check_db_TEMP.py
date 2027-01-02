@@ -5,7 +5,8 @@ import secrets
 from pymongo import AsyncMongoClient
 from pyrogram import Client, ContinuePropagation, filters
 from keyboards import ui_button, ui_keyboard
-from info import ADMINS, DATABASE_URL, DATABASE_NAME
+from bot_commands import ADMIN_FILTER
+from info import DATABASE_URL, DATABASE_NAME
 
 BATCH_SIZE = 500
 STATUS_EDIT_INTERVAL = 4
@@ -31,7 +32,7 @@ def _progress_bar(done, total, width=12):
     return "▓" * filled + "░" * (width - filled) + f" {pct}%"
 
 
-@Client.on_message(filters.private & filters.user(ADMINS) & filters.command("check_db"))
+@Client.on_message(filters.private & ADMIN_FILTER & filters.command("check_db"))
 async def check_db_cmd(bot, message):
     if len(message.command) > 1:
         check_url = message.command[1]
@@ -100,7 +101,7 @@ async def check_db_cmd(bot, message):
         await old_client.close()
 
 
-@Client.on_callback_query(filters.user(ADMINS) & filters.regex(r"^dbop:"))
+@Client.on_callback_query(ADMIN_FILTER & filters.regex(r"^dbop:"))
 async def dbop_callback(bot, cq):
     uid = cq.from_user.id
     src = SOURCE.get(uid)
@@ -160,7 +161,7 @@ async def _report(status, text):
         pass
 
 
-@Client.on_message(filters.private & filters.user(ADMINS) & filters.command("cancel"))
+@Client.on_message(filters.private & ADMIN_FILTER & filters.command("cancel"))
 async def cancel_pending(bot, message):
     uid = message.from_user.id
     if uid not in ACTIVE and uid not in SOURCE and uid not in PENDING:
@@ -176,7 +177,7 @@ async def cancel_pending(bot, message):
     await message.reply("Cancelled.")
 
 
-@Client.on_callback_query(filters.user(ADMINS) & filters.regex(r"^existwarn:"))
+@Client.on_callback_query(ADMIN_FILTER & filters.regex(r"^existwarn:"))
 async def existing_collection_decision(bot, cq):
     token, future = DECISION_FUTURES.get(cq.from_user.id, (None, None))
     fields = cq.data.split(":")
@@ -294,7 +295,7 @@ async def _collection_id(database, col):
     return entries[0]["info"]["uuid"]
 
 
-@Client.on_message(filters.private & filters.user(ADMINS) & filters.text & ~filters.command(["check_db", "cancel"]))
+@Client.on_message(filters.private & ADMIN_FILTER & filters.text & ~filters.command(["check_db", "cancel"]))
 async def receive_new_url(bot, message):
     uid = message.from_user.id
     pending = PENDING.get(uid)

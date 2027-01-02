@@ -18,6 +18,7 @@ from database.ia_filterdb import (
 )
 from database.users_chats_db import db
 
+from bot_commands import ADMIN_FILTER
 from info import (
     URL, BIN_CHANNEL, ADMINS,
     LOG_CHANNEL, IS_STREAM, PM_FILE_DELETE_TIME,
@@ -316,7 +317,7 @@ def _send_panel():
                                     callback_data="sendall#" + v.lower()) for v in ("ON", "OFF")]]))
 
 
-@Client.on_message(filters.command(["sendall", "send_all"]) & filters.user(ADMINS))
+@Client.on_message(filters.command(["sendall", "send_all"]) & ADMIN_FILTER)
 async def send_all_toggle(client, message):
     arg = message.command[1].lower() if len(message.command) == 2 else ""
     if arg in ("on", "off") and not await _save_setting("sendall", arg == "on"):
@@ -378,7 +379,7 @@ def _search_mode_markup(current):
     ])
 
 
-@Client.on_message(filters.command("mode") & filters.user(ADMINS))
+@Client.on_message(filters.command("mode") & ADMIN_FILTER)
 async def search_mode_cmd(client, message):
     if len(message.command) > 1:
         mode = message.command[1].lower()
@@ -409,7 +410,7 @@ async def search_mode_cb(client, query):
         logger.debug("Could not refresh search-mode panel", exc_info=True)
 
 
-@Client.on_message(filters.command("sync_master") & filters.user(ADMINS))
+@Client.on_message(filters.command("sync_master") & ADMIN_FILTER)
 async def sync_master_cmd(client, message):
     if is_master_sync_running():
         return await message.reply("⏳ All catalog sync is already running — let it finish.")
@@ -567,7 +568,7 @@ async def send_group_files(client, query):
         _GROUP_SEND_ACTIVE.discard(send_key)
 
 
-@Client.on_message(filters.command("stats") & filters.user(ADMINS))
+@Client.on_message(filters.command("stats") & ADMIN_FILTER)
 async def stats(_, message):
     msg = await message.reply("🔄 Fetching Advanced Database Metrics...")
 
@@ -596,7 +597,7 @@ def _expire_delete_previews():
             _DELETE_PREVIEWS.pop(token, None)
 
 
-@Client.on_message(filters.command("delete") & filters.user(ADMINS))
+@Client.on_message(filters.command("delete") & ADMIN_FILTER)
 async def delete_file_cmd(client, message):
     if len(message.command) < 3:
         return await message.reply(
@@ -701,7 +702,7 @@ async def delete_preview_callback(client, query):
     return await query.message.edit(f"♻️ Moved `{count}` records from `{entry['storage']}` to Recycle Bin. Restore: Web → Recycle Bin.")
 
 
-@Client.on_message(filters.command("delete_all") & filters.user(ADMINS))
+@Client.on_message(filters.command("delete_all") & ADMIN_FILTER)
 async def delete_all_cmd(client, message):
     if len(message.command) < 2:
         return await message.reply("Usage: `/delete_all primary` (or `master`/`all`)")
@@ -724,7 +725,7 @@ async def delete_all_cmd(client, message):
     )
 
 
-@Client.on_message(filters.command("link") & filters.user(ADMINS))
+@Client.on_message(filters.command("link") & ADMIN_FILTER)
 async def link_generator(client, message):
 
     media = (

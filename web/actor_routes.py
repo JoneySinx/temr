@@ -1,9 +1,9 @@
-import io, time, html, re, uuid
+import time, html, re, uuid
 from urllib.parse import quote, urlsplit
 from aiohttp import web
 from bson.objectid import ObjectId
-from utils import temp
-from info import MAX_WEB_RESULTS, MEDIA_STORAGE_CHANNEL
+from info import MAX_WEB_RESULTS
+from web.utils.telegram import upload_photo
 from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index
 from web.web_assets import flash_message, build_page, get_auth, fast_json, DIRECTORY_FILTER_CSS, DEFAULT_MEDIA_MODE, render_category_picker
 from web.search_api import catalog_image, actor_search_page, search_response, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
@@ -261,13 +261,10 @@ async def api_create_actor(req):
         except ValueError as exc:
             return catalog_form_result(req, '/admin/create_actor', str(exc))
 
-        with io.BytesIO(image_bytes) as img_buffer:
-            img_buffer.name = f"{name.replace(' ', '_')}.jpg"
-            msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buffer)
-        if not msg or not msg.photo:
+        tg_photo_id = await upload_photo(image_bytes, f"{name.replace(' ', '_')}.jpg")
+        if not tg_photo_id:
             return catalog_form_result(req, '/admin/create_actor', 'Profile photo upload failed. Please retry.', 500)
 
-        tg_photo_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
         now_ts = int(time.time())
         profile = {"name": name, "bio": bio, "category": category, "tags": [t.strip() for t in tags_raw.split(",") if t.strip()], "photo_url": f"TG_ID:{tg_photo_id}", "is_actor_permanent": True, "photo_updated_at": now_ts, "photo_revision": uuid.uuid4().hex, "social_links": {"instagram": insta, "youtube": yt, "twitter": twitter}, "gallery": [], "is_gallery_permanent": True, "created_at": now_ts}
         if links is not None:
@@ -838,12 +835,9 @@ async def api_actor_update_avatar(req):
             return web.json_response({"success": False, "error": "Empty photo"}, status=400)
         if not await actors.find_one({"_id": ObjectId(data["actor_id"])}, {"_id": 1}):
             return web.json_response({"success": False, "error": "Profile not found"}, status=404)
-        with io.BytesIO(image) as img_buffer:
-            img_buffer.name = f"avatar_{data.get('actor_id')}_{int(time.time())}.jpg"
-            msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buffer)
-
-        if not msg or not msg.photo: return web.json_response({"success": False, "error": "Telegram upload failed"}, dumps=fast_json)
-        tg_photo_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
+        tg_photo_id = await upload_photo(image, f"avatar_{data.get('actor_id')}_{int(time.time())}.jpg")
+        if not tg_photo_id:
+            return web.json_response({"success": False, "error": "Telegram upload failed"}, dumps=fast_json)
 
         revision, updated_at = uuid.uuid4().hex, int(time.time())
         result = await actors.update_one({"_id": ObjectId(data.get("actor_id"))}, {"$set": {
@@ -879,13 +873,9 @@ async def api_actor_gallery_upload(req):
             return web.HTTPFound('/actors?err=Profile+not+found')
         tg_photo_ids = []
         for image_number, image_bytes in enumerate(image_bytes_list, start=1):
-            with io.BytesIO(image_bytes) as img_buffer:
-                img_buffer.name = f"gallery_{actor_id}_{int(time.time())}_{image_number}.jpg"
-                msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buffer)
-
-            if not msg or not msg.photo:
+            tg_photo_id = await upload_photo(image_bytes, f"gallery_{actor_id}_{int(time.time())}_{image_number}.jpg")
+            if not tg_photo_id:
                 return web.HTTPFound(f'/actor/{actor_id}?err=Telegram Node Gallery Upload Failed ({image_number}/{len(image_bytes_list)})')
-            tg_photo_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
             value = f"TG_ID:{tg_photo_id}"
             result = await actors.update_one(
                 {"_id": ObjectId(actor_id)},

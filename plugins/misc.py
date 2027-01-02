@@ -3,11 +3,11 @@ import html
 from pyrogram import Client, filters, enums
 from pyrogram.types import LinkPreviewOptions
 
-from info import ADMINS
+from bot_commands import ADMIN_FILTER
 from utils import is_rate_limited
 
 
-@Client.on_message(filters.command('restart') & filters.user(ADMINS))
+@Client.on_message(filters.command('restart') & ADMIN_FILTER)
 async def restart_bot(c, m):
     msg = await m.reply("<b>🔄 Restructuring Session Rebuilding...\nHard Restarting Bot Application Engine...</b>")
     with open('restart.txt', 'w') as f:

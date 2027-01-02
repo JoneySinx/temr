@@ -30,7 +30,8 @@ logger = logging.getLogger(__name__)
 
 from aiohttp import web
 from media_queue import MediaQueue, flood_wait_seconds
-from pyrogram.raw.functions.messages import SendMedia, SendMultiMedia
+from pyrogram.raw.functions.messages.send_media import SendMedia
+from pyrogram.raw.functions.messages.send_multi_media import SendMultiMedia
 from pyrogram import Client, types, filters, StopPropagation
 from pyrogram.errors import (
     FloodWait, BadMsgNotification, InternalServerError, ServiceUnavailable,

@@ -10,10 +10,11 @@ except ImportError:
     sync_playwright = None
 
 
-@unittest.skipUnless(sync_playwright, "requires Playwright and Chromium")
 class PlayerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if sync_playwright is None:
+            raise unittest.SkipTest("requires Playwright and Chromium")
         driver = sync_playwright().start()
         cls.addClassCleanup(driver.stop)
         cls.browser = driver.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))

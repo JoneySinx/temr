@@ -5,7 +5,7 @@ from collections import OrderedDict
 from pyrogram.file_id import FileId
 
 from info import BIN_CHANNEL
-from utils import temp
+from web.utils.telegram import require_bot
 from web.utils.custom_dl import TGCustomYield
 from shared_work import shared_read
 
@@ -45,6 +45,8 @@ def prime_media_info(msg, *, warm=False):
         file_id_obj = FileId.decode(media.file_id)
     except Exception:
         return None
+    if file_id_obj is None:
+        return None
     info = MediaInfo(
         file_id=media.file_id,
         file_id_obj=file_id_obj,
@@ -63,7 +65,7 @@ def prime_media_info(msg, *, warm=False):
 
 
 async def _fetch(message_id):
-    msg = await temp.BOT.get_messages(BIN_CHANNEL, message_id)
+    msg = await require_bot().get_messages(BIN_CHANNEL, message_id)
     return prime_media_info(msg)
 
 

@@ -4,6 +4,7 @@ from urllib.parse import quote, urlencode
 from aiohttp import web
 from pyrogram.errors import FileReferenceExpired
 from web.utils.custom_dl import TGCustomYield
+from web.utils.telegram import TelegramConnecting
 from web.utils.render_template import media_watch
 from web.utils.media_info import get_media_info, media_mime
 from web.web_assets import get_auth, get_client_ip
@@ -202,6 +203,8 @@ async def media_download(request, message_id: int):
             headers["Content-Range"] = f"bytes {fb}-{ub}/{file_size}"
         status = 206 if is_partial else 200
 
+    except TelegramConnecting as exc:
+        return web.Response(status=503, text=str(exc), headers={"Retry-After": "5"})
     except Exception as e:
         logger.error(f"Stream Setup Error: {e}")
         return web.Response(status=500, text="Server Error")

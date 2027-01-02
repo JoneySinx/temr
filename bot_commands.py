@@ -6,11 +6,17 @@ responsible for authorization. Keep this list in sync with plugin handlers.
 import asyncio
 import logging
 
+from pyrogram import filters
 from pyrogram.errors import FloodWait
-from media_queue import flood_wait_seconds
 from pyrogram.types import BotCommand
 
+from info import ADMINS
+from media_queue import flood_wait_seconds
+
 logger = logging.getLogger(__name__)
+
+# Keep configured IDs numeric and give the filter its own copy.
+ADMIN_FILTER = filters.user([*ADMINS])
 
 # Commands use lowercase letters, digits and underscores as Telegram requires.
 # The maintenance tools under plugins/temp are loaded by the plugin loader too.

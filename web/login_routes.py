@@ -7,6 +7,7 @@ from collections import deque
 from aiohttp import web
 from web.web_assets import build_page, form_wrapper, get_auth, get_client_ip
 from utils import temp
+from web.utils.telegram import require_bot
 from info import ADMINS, is_bot_admin
 from database.users_chats_db import email_filter, web_db, get_local_now, OTPRateLimited
 
@@ -158,7 +159,7 @@ async def api_register_step1(req):
         return web.HTTPFound('/register?err=Too many pending registrations. Please try again later.')
     temp.REG_PENDING[tg_id] = {'email': email, 'password': password, 'otp': otp, 'expiry': now + 300}
     try:
-        await temp.BOT.send_message(tg_id, f"🔐 **Web Registration Verification**\n\nSomeone is trying to link your Telegram ID to this email: `{email}`\n\n**Your OTP is:** `{otp}`\n\n_Valid for 5 mins._")
+        await require_bot().send_message(tg_id, f"🔐 **Web Registration Verification**\n\nSomeone is trying to link your Telegram ID to this email: `{email}`\n\n**Your OTP is:** `{otp}`\n\n_Valid for 5 mins._")
     except Exception:
         if temp.REG_PENDING.get(tg_id, {}).get('otp') == otp:
             temp.REG_PENDING.pop(tg_id, None)
@@ -234,7 +235,7 @@ async def api_forgot_password(req):
         pass
     if otp:
         try:
-            await temp.BOT.send_message(tg_id, f"🔐 **YourX Password Reset**\n\nYour Password Reset OTP is: `{otp}`\n\nValid for 10 minutes. Do not share!")
+            await require_bot().send_message(tg_id, f"🔐 **YourX Password Reset**\n\nYour Password Reset OTP is: `{otp}`\n\nValid for 10 minutes. Do not share!")
         except Exception as e:
             logger.warning(f"Forgot-password OTP DM failed for {tg_id}: {e}")
     return web.HTTPFound('/forgot_password?msg=If that Telegram ID is registered and can receive bot messages, an OTP has been sent to your Telegram.')

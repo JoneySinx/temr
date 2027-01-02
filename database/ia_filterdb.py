@@ -15,7 +15,7 @@ import unicodedata
 import weakref
 from difflib import SequenceMatcher
 from struct import pack
-from typing import TypedDict
+from typing import Literal, TypedDict, overload
 from bson.objectid import ObjectId
 from bson import BSON
 from pymongo import AsyncMongoClient, DeleteOne, InsertOne, ReturnDocument
@@ -1508,8 +1508,19 @@ async def execute_source_delete_preview(snapshot, deleted_by=None, *, cleanup_re
     return deleted, failed
 
 
+@overload
+async def delete_files(query, collection_type="all", deleted_by=None, *, detailed: Literal[True],
+                       cleanup_results=None) -> tuple[int, int]: ...
+
+
+@overload
+async def delete_files(query, collection_type="all", deleted_by=None, *, detailed: Literal[False] = False,
+                       cleanup_results=None) -> int: ...
+
+
 @_changes_library
-async def delete_files(query, collection_type="all", deleted_by=None, *, detailed=False, cleanup_results=None):
+async def delete_files(query, collection_type="all", deleted_by=None, *, detailed: bool = False,
+                       cleanup_results=None) -> int | tuple[int, int]:
     deleted = failed = 0
     try:
         if collection_type == "master":

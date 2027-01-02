@@ -21,12 +21,14 @@ from database.ia_filterdb import (
     apply_media_meta_update, groups,
     best_thumbnail_id, build_meta_migration_query, msg_media, propagate_file_fields, stored_thumbnail_fields,
 )
+from bot_commands import ADMIN_FILTER
 from info import ADMINS, BIN_CHANNEL, LOG_CHANNEL, MEDIA_STORAGE_CHANNEL
 from media_probe import VIDEO_EXTS, probe_telegram_file, should_probe_media, video_thumbnail
 import library_maintenance
 from library_maintenance import ERROR_FIELD, FAILED_QUERY, PROBE_ERROR_FIELD, RETRY_FIELD, REVIEWED_FIELD
 from utils import get_readable_time
 from web.search_api import _invalidate_search_caches, thumb_cache
+from web.utils.telegram import download_image
 
 logger = logging.getLogger(__name__)
 DELETE_BATCH = 100
@@ -283,12 +285,9 @@ async def _thumbnail_bytes(client, doc, media, fid, samples):
         if not thumb_id:
             continue
         try:
-            buffer = await client.download_media(thumb_id, in_memory=True)
-            if buffer:
-                with buffer:
-                    data = buffer.getvalue()
-                    if data:
-                        return data
+            data = await download_image(client, thumb_id)
+            if data:
+                return data
         except FloodWait:
             raise
         except Exception as exc:
@@ -638,7 +637,7 @@ async def run_repair(client, run):
                 logger.warning("Could not send library repair log", exc_info=True)
 
 
-@Client.on_message(filters.command("repair_library") & filters.user(ADMINS))
+@Client.on_message(filters.command("repair_library") & ADMIN_FILTER)
 async def repair_library_cmd(client, message):
     if not message.from_user or message.from_user.id not in ADMINS:
         return
@@ -689,8 +688,10 @@ async def repair_cancel(client, query):
     run = _active_run
     if not query.from_user or query.from_user.id not in ADMINS:
         return await query.answer("❌ Admin only.", show_alert=True)
-    if (not run or not run.status or not query.message or query.data != f"repair_cancel:{run.token}"
-            or query.message.chat.id != run.status.chat.id or query.message.id != run.status.id):
+    status = run.status if run else None
+    if (not run or not status or not status.chat or not query.message or not query.message.chat
+            or query.data != f"repair_cancel:{run.token}"
+            or query.message.chat.id != status.chat.id or query.message.id != status.id):
         return await query.answer("This repair is no longer running.", show_alert=True)
     run.stop.set()
     await query.answer("🛑 Stopping after the current operation.")
