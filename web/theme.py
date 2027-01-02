@@ -302,17 +302,36 @@ body .search-box.catalog-search :is(.search-wrap,.cdd-wrap),
 .catalog-head .catalog-actions a{display:inline-flex;align-items:center}
 body .search-box.catalog-search :is(.search-wrap,.cdd-wrap){background-color:var(--bg3)}
 body .search-box.catalog-search .search-wrap:not(:focus-within){border-color:var(--border)}
+.topbar .topbar-right .theme-btn{border-radius:8px;background-color:var(--card)}
+.topbar .topbar-right .theme-btn:hover{background-color:var(--bg3)}
+.topbar #selFab{background-color:var(--accent);border-color:var(--brand-bright);color:white}
+.topbar #selFab:hover{background-color:var(--accent-hover)}
+@media(max-width:767px){
+  .topbar #selFab{width:32px;padding:0}
+  .topbar #selFab svg{width:18px;height:18px;stroke-width:2.4}
+}
+.topbar .brand-mark{
+  position:relative;
+  box-shadow:0 3px 0 #990c20,0 5px 9px rgba(var(--accent-rgb),.26);
+}
+.topbar .brand-mark::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  box-shadow:inset 0 2px 1px #fff6,inset 0 -2px 3px #72001355;
+}
 /* Keep menus anchored while the button face sinks on press. */
 body .search-box .cdd-wrap,
 body .search-box.catalog-search .cdd-wrap,
+.topbar .topbar-right .theme-btn,
 .catalog-head .catalog-actions a{
   --rim:rgba(0,0,0,.24);
   background-image:linear-gradient(rgba(255,255,255,.13),transparent 52%,rgba(0,0,0,.07));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.36),0 3px 0 var(--rim),0 5px 8px rgba(0,0,0,.15);
 }
 body .search-box .cdd-wrap.gf-wrap,
+.topbar #selFab,
 .catalog-head .catalog-actions a.primary{--rim:#990c20}
 body .search-box .cdd-wrap:is(:active,:has(>button[aria-expanded="true"])),
+.topbar .topbar-right .theme-btn:active,
 .catalog-head .catalog-actions a:active{
   box-shadow:inset 0 2px 4px rgba(0,0,0,.22),0 1px 0 var(--rim);
 }
