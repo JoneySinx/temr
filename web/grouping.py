@@ -132,12 +132,17 @@ def duration_seconds(value):
         pass
     text = str(raw or "").strip().replace("：", ":")
     parts = text.split(":")
-    if len(parts) not in (2, 3) or not all(p.strip().isdigit() for p in parts):
+    if len(parts) not in (2, 3) or not all(p.strip().isdecimal() for p in parts):
         return 0
-    total = 0
-    for part in parts:
-        total = total * 60 + int(part)
-    return total
+    try:
+        first, *rest = map(int, parts)
+    except ValueError:
+        return 0
+    for part in rest:
+        if part >= 60:
+            return 0
+        first = first * 60 + part
+    return first
 
 
 def _normalized_title(text):

@@ -6,6 +6,7 @@ import logging
 from collections import deque
 from pyrogram import Client, ContinuePropagation, filters, enums
 from pyrogram.errors import FloodWait
+from media_queue import flood_wait_seconds
 from input_waiter import wait_for_user_message
 from info import ADMINS, LOG_CHANNEL
 from database.ia_filterdb import save_files_batch
@@ -47,7 +48,7 @@ async def _safe_edit(msg, bot, text, reply_markup=None):
         except FloodWait as e:
             logger.warning("Index status edit rate-limited for %ss", e.value)
             if attempt == 0:
-                await asyncio.sleep(e.value)
+                await asyncio.sleep(flood_wait_seconds(e))
                 continue
         except Exception as e:
             if "MESSAGE_NOT_MODIFIED" in str(e).upper():
@@ -472,7 +473,7 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip, collection_type="p
                             reply_markup=ui_keyboard(btn)
                         )
                     except FloodWait as e:
-                        await asyncio.sleep(e.value)
+                        await asyncio.sleep(flood_wait_seconds(e))
                     except Exception as exc:
                         if "MESSAGE_NOT_MODIFIED" not in str(exc).upper():
                             logger.warning("Could not update indexing progress: %s", exc)

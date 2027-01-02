@@ -9,10 +9,11 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 from pyrogram import Client, filters
+from pyrogram.types import Message
 from pyrogram.errors import BadRequest, FloodWait, MessageNotModified
 from pymongo.errors import AutoReconnect, CursorNotFound
 from keyboards import ui_button, ui_keyboard
-from media_queue import background_send
+from media_queue import background_send, flood_wait_seconds
 
 from database.ia_filterdb import (
     FILE_COLLECTIONS, META_SCHEMA_VERSION, RESOLUTION_FAILURE_FIELD, UNVERIFIED_RESOLUTION, resolution_status,
@@ -65,7 +66,7 @@ class RepairRun:
     scope: str = "new"
     token: str = field(default_factory=lambda: secrets.token_hex(6))
     stop: asyncio.Event = field(default_factory=asyncio.Event)
-    status: object = None
+    status: Message | None = None
     total: int = 0
     scanned: int = 0
     meta: int = 0
@@ -84,7 +85,7 @@ class RepairRun:
 
     _current_id: object = field(default_factory=object)
     _counted: set = field(default_factory=set)
-    thumbnail_error: dict = None
+    thumbnail_error: dict | None = None
 
     def begin_file(self, fid):
         # Copies are processed consecutively. Share the outcome of an
@@ -144,7 +145,8 @@ def _is_video(doc):
 
 
 def _needs_thumb(doc):
-    if has_legacy_poster(doc) and not (doc.get(ERROR_FIELD) or {}).get("stage", "").startswith("Thumbnail"):
+    stage = library_maintenance.repair_record(doc).get("stage")
+    if has_legacy_poster(doc) and not (isinstance(stage, str) and stage.startswith("Thumbnail")):
         return False
     return (doc.get("thumb_source") != "web" and doc.get("thumb_admin_set") is not True
             and doc.get("is_thumb_permanent") is not True
@@ -211,6 +213,8 @@ def _summary(run, heading):
 
 
 async def _show(run, text, running=True):
+    if run.status is None:
+        return
     try:
         await run.status.edit(text, reply_markup=_buttons(run) if running else None)
     except MessageNotModified:
@@ -233,7 +237,7 @@ async def _flush_messages(client, pending, run):
         try:
             await client.delete_messages(BIN_CHANNEL, batch)
         except FloodWait as exc:
-            await asyncio.sleep(exc.value + 1)
+            await asyncio.sleep(flood_wait_seconds(exc) + 1)
             try:
                 await client.delete_messages(BIN_CHANNEL, batch)
             except Exception:
@@ -305,7 +309,7 @@ async def _repair_file(client, collection, doc, run, pending, *, web_input=None)
         run.count("already_verified")
     if doc.get(REVIEWED_FIELD) and run.scope == "new":
         need_meta = need_thumb = False
-    if (doc.get(PROBE_ERROR_FIELD) or {}).get("run") == run.token:
+    if library_maintenance.repair_record(doc, PROBE_ERROR_FIELD).get("run") == run.token:
         # A mirrored probe failure must not restart a probe for an
         # independent thumbnail retry on this copy.
         need_meta = need_resolution = False
@@ -317,7 +321,7 @@ async def _repair_file(client, collection, doc, run, pending, *, web_input=None)
             {"_id": doc["_id"], RETRY_FIELD: run.claim, "$nor": [UNVERIFIED_RESOLUTION]},
             {"$unset": {RESOLUTION_FAILURE_FIELD: "", PROBE_ERROR_FIELD: ""}})
     # Retry the failed write even if the thumbnail itself was already saved.
-    if (doc.get(ERROR_FIELD) or {}).get("stage") == "Cover sync" and not need_thumb:
+    if library_maintenance.repair_record(doc).get("stage") == "Cover sync" and not need_thumb:
         try:
             value = {"thumb_url": doc.get("thumb_url")}
             if str(value["thumb_url"]).startswith("TG_ID:"):
@@ -435,10 +439,11 @@ async def _repair_file(client, collection, doc, run, pending, *, web_input=None)
                 need_thumb = False
             return None
         except FloodWait as exc:
+            wait = flood_wait_seconds(exc)
             if run.status is None or attempt == 3:
-                return _error(stage, f"Telegram rate limit. Wait {exc.value}s before retrying.")
-            await _show(run, _summary(run, f"⏳ Telegram rate limit: waiting {exc.value + 10}s"))
-            await _pause(run, exc.value + 10)
+                return _error(stage, f"Telegram rate limit. Wait {wait}s before retrying.")
+            await _show(run, _summary(run, f"⏳ Telegram rate limit: waiting {wait + 10}s"))
+            await _pause(run, wait + 10)
             if run.stop.is_set():
                 return _error("Interrupted", "Repair cancelled during a Telegram rate limit.")
         except Exception as exc:

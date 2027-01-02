@@ -244,10 +244,10 @@ async def api_bulk_post_publish(req):
                                     for v in snapshot['videos']], 'created_at': int(time.time())}
             try:
                 await posts_col.insert_one(post_data)
-            except DuplicateKeyError:
+            except DuplicateKeyError as exc:
                 prior = await posts_col.find_one({'_id': oid}, {'source_group_id': 1})
                 if not prior or prior.get('source_group_id') != gid:
-                    raise ValueError('Post ID conflict. Create this post manually.')
+                    raise ValueError('Post ID conflict. Create this post manually.') from exc
                 return {'id': gid, 'status': 'exists', 'post_id': str(oid)}
             else:
                 return {'id': gid, 'status': 'created', 'post_id': str(oid)}
@@ -340,7 +340,7 @@ async def process_multipart_post(req, action="publish"):
         raise ValueError('Title and description are required.')
     if not (len(temp_v_ids) == len(temp_v_headings) == len(temp_v_names)):
         raise ValueError('A selected video is incomplete. Check its episode and label.')
-    for vid, vheading, vname in zip(temp_v_ids, temp_v_headings, temp_v_names):
+    for vid, vheading, vname in zip(temp_v_ids, temp_v_headings, temp_v_names, strict=True):
         if not vid or not vname:
             raise ValueError('Each selected video needs a file and button label.')
         post_data["videos"].append({"file_id": vid, "heading": vheading or "Download Links", "custom_name": vname})

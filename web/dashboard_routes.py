@@ -261,7 +261,7 @@ function cardHtml(f,nested,readOnly){
         if(pMode!=='none' && (f.gid||f.group_num)){
             var topRow=bEdit+bDel+bMerge;
             actionRows=nested?[topRow,bRemove]:[topRow+bRemove,''];
-        }else if(f.gid||f.group_num)actions=bEdit+bDel+bGroup+bRemove+'<!--row-->__SG__'+bMerge;
+        }else if(f.gid||f.group_num)actions=bEdit+bDel+bGroup+bRemove+bMerge;
         else actions=bEdit+bMerge+bDel+bGroup;
     }
     return renderMediaFile(f,pMode,{nested:nested,selected:!!SEL[f.file_id],admin:isAdminView,actions:actions,actionRows:actionRows,play:"playDashboardFile(this.closest('.file-card').dataset.fid,this.closest('.file-card'))"});
@@ -1098,10 +1098,10 @@ function gmSearchGroups(q){
             (d.groups||[]).forEach(function(g){
                 h+='<button type="button" class="gm-pick" data-gid="'+esc(g.id)+'" aria-pressed="false" onclick="gmPickGroup(this)"><span>#'+esc(g.num||g.id)+' '+esc(g.name)+'</span><span>'+esc(g.group_type==='series'?'SERIES':'QUALITY')+' · '+esc(g.count)+' files</span></button>';
             });
-            var el=document.getElementById('gmGroupList');if(el)el.innerHTML=h||'<div class="gm-note">No matching groups.</div>';
+            const el=document.getElementById('gmGroupList');if(el)el.innerHTML=h||'<div class="gm-note">No matching groups.</div>';
         }catch(e){
             if(request!==gmSearchRequest||!document.getElementById('grpModal'))return;
-            var el=document.getElementById('gmGroupList');if(el)el.innerHTML='';
+            const el=document.getElementById('gmGroupList');if(el)el.innerHTML='';
             gmPickStatus(e.message||'Could not search groups.',true);
         }
     },250);
