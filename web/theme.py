@@ -129,26 +129,26 @@ html.light, body.light {
   --entry-y:-16px;--entry-peak:3px;--entry-settle:-1px;
   transform-origin:center bottom;
 }
-/* Home cards tip into view from the entering edge. Keep cardEnter last
-   so the shared animationend handler clears both tracks. */
+/* Home reveals from the entering edge. Keep cardEnter as the grid's
+   completion signal, with no overshoot or tilt. */
 @keyframes homeReveal{
-  0%{opacity:0;transform:perspective(850px) rotateX(var(--home-tilt)) scale(.94)}
-  42%{opacity:1}
-  62%{transform:perspective(850px) rotateX(0deg) scale(1.018)}
-  83%{transform:scale(.996)}
-  100%{opacity:1;transform:none}
+  from{opacity:0;clip-path:inset(var(--home-cut) round 14px);scale:.93}
+  65%{opacity:1}
+  to{opacity:1;clip-path:inset(0 round 12px);scale:1}
 }
-:where(#results).scroll-entries>.card-enter.card-visible{
-  --home-tilt:7deg;
-  animation-name:homeReveal,cardEnter;
-  animation-timing-function:cubic-bezier(.22,.68,.32,1),cubic-bezier(.22,.8,.32,1);
-}
-:where(#results).scroll-entries>.card-visible.entry-scroll{
-  --entry-y:26px;--entry-peak:-4px;
-  animation-duration:.42s,.46s;
-}
-:where(#results).scroll-entries>.card-visible.entry-above{
-  --home-tilt:-7deg;--entry-y:-26px;--entry-peak:4px;
+@media(prefers-reduced-motion:no-preference){
+  :where(#results).scroll-entries>.card-enter.card-visible{
+    --home-cut:0 0 46% 0;
+    --entry-y:28px;--entry-peak:0px;--entry-settle:0px;
+    animation:homeReveal .58s cubic-bezier(.2,.72,.24,1) both,
+              cardEnter .58s cubic-bezier(.25,.65,.4,1) both;
+  }
+  :where(#results).scroll-entries>.card-enter.card-visible.entry-scroll{
+    animation-duration:.46s;
+  }
+  :where(#results).scroll-entries>.card-enter.card-visible.entry-above{
+    --home-cut:46% 0 0 0;--entry-y:-28px;
+  }
 }
 /* Only keyboard focus should snap a card into place. Moving a pointer target
    between press and release can swallow a click on the title. */
@@ -314,10 +314,35 @@ body .search-box .cdd-wrap:is(:active,:has(>button[aria-expanded="true"])),
 #results.mode-none .grp-title-button:before{clip-path:polygon(0 22%,50% 65%,100% 22%,100% 51%,50% 94%,0 51%)}
 #results :is(.poster-box,.pb){background-color:var(--bg3)}
 .pagination .pg-btn:not(:disabled){min-height:40px;border-radius:8px}
-@media(hover:hover) and (prefers-reduced-motion:no-preference){
-  #results :is(.file-card,.grp-card,.fc):hover{border-color:var(--accent);box-shadow:0 8px 24px #0003}
-  #results :is(.fc-poster,.fp){transition:transform .32s ease}
-  #results :is(.poster-box,.pb):hover :is(.fc-poster,.fp){transform:scale(1.04)}
+@media(prefers-reduced-motion:no-preference){
+  #results :is(.file-card,.grp-card:not(.open),.fc){
+    transition:box-shadow .24s,border-color .2s,transform .16s;
+  }
+  #results :is(.fc-name,.grp-title){transition:translate .26s ease-out,color .2s}
+  #results :is(.fc-poster,.fp){transition:opacity .35s,transform .55s cubic-bezier(.2,.75,.25,1)}
+  #results :is(.file-card,.grp-card:not(.open),.fc):active{
+    transform:scale(.965);border-color:var(--accent);transition-duration:.09s;
+  }
+}
+@keyframes homeGlint{
+  from{transform:translateX(-110%)}
+  to{transform:translateX(110%)}
+}
+@media(any-hover:hover) and (prefers-reduced-motion:no-preference){
+  #results :is(.file-card,.grp-card:not(.open),.fc):not(.sel):hover{
+    z-index:2;border-color:var(--accent);
+    box-shadow:0 10px 24px #0003,0 0 0 2px rgba(var(--accent-rgb),.35);
+  }
+  #results :is(.file-card,.grp-card:not(.open),.fc):hover:not(:active){transform:none}
+  #results :is(.file-card,.grp-card:not(.open),.fc):hover::before{
+    content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
+    background:linear-gradient(110deg,transparent 32%,#fff4 48%,rgba(var(--accent-rgb),.13) 52%,transparent 68%);
+    animation:homeGlint .68s ease-out both;
+  }
+  #results :is(.file-card,.grp-card:not(.open),.fc):hover :is(.fc-poster,.fp){transform:scale(1.13)}
+  #results :is(.file-card,.grp-card:not(.open)):hover :is(.fc-name,.grp-title){
+    translate:5px 0;color:var(--brand-ink);
+  }
 }
 '''
 
