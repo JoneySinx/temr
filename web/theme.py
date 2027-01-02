@@ -236,6 +236,31 @@ WEB_SKIN = r'''
 }
 .nav-edge.open::before{background:white}
 .sidebar.dragging,.sidebar.dragging+.nav-shade{visibility:visible;transition:none}
+/* Keep direct finger tracking during a drag. On release, let the
+   drawer settle and bring the navigation rows in from left to right. */
+@media(max-width:959px) and (prefers-reduced-motion:no-preference){
+  .sidebar.open:not(.dragging){
+    transition:transform .38s cubic-bezier(.18,.84,.24,1),opacity .18s;
+  }
+  .sidebar.open:not(.dragging)+.nav-shade{transition:opacity .34s ease-out}
+  .sidebar .sb-link:nth-child(2){--row-delay:27ms}
+  .sidebar .sb-link:nth-child(3){--row-delay:54ms}
+  .sidebar .sb-link:nth-child(4){--row-delay:81ms}
+  .sidebar .sb-link:nth-child(5){--row-delay:108ms}
+  .sidebar .sb-link:nth-child(6){--row-delay:135ms}
+  .sidebar .sb-link:nth-child(7){--row-delay:162ms}
+  .sidebar .sb-link:nth-child(n+8){--row-delay:189ms}
+  .sidebar .sb-logout{--row-delay:210ms}
+  .sidebar:not(.open) :is(.sb-link,.sb-logout){
+    translate:-18px 0;opacity:.62;
+    transition:translate .16s ease-in,opacity .16s;
+  }
+  .sidebar.open :is(.sb-link,.sb-logout){
+    translate:0 0;opacity:1;
+    transition:translate .32s cubic-bezier(.18,.85,.25,1) var(--row-delay,0ms),
+               opacity .24s ease-out var(--row-delay,0ms);
+  }
+}
 .sidebar{touch-action:pan-y pinch-zoom}
 .nav-shade{touch-action:pinch-zoom;overscroll-behavior:none}
 .sidebar{border-radius:0 22px 22px 0;box-shadow:12px 0 48px #0002}
