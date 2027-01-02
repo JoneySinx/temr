@@ -86,68 +86,58 @@ html.light, body.light {
   linear-gradient(currentColor 0 0) 75% 55%/3px 1px no-repeat}
 
 .card-enter{opacity:0}
-@media(prefers-reduced-motion:no-preference){
-  :is(.file-card,.grp-card,.act-card,.pl-choice,.rb-card,.gallery-item-wrap,.fc){
-    transition:transform .22s cubic-bezier(.25,.8,.25,1),border-color .18s,box-shadow .18s}
-  :is(.fc-poster,.act-poster,.pl-cover img,.rb-thumb img,.gallery-item,.fp){
-    transition:opacity .35s,transform .5s cubic-bezier(.25,1,.5,1)}
-  @media(hover:hover){
-    :is(.file-card,.grp-card:not(.open),.act-card,.pl-choice:enabled,.rb-card,.gallery-item-wrap,.fc):hover{
-      transform:translateY(-6px) scale(1.02)}
-    .file-card:hover .fc-poster,.grp-card:not(.open):hover>.grp-master .fc-poster,
-    .act-card:not(.zoom-source):hover .act-poster,.pl-choice:enabled:hover .pl-cover img,
-    .rb-card:hover .rb-thumb img,.gallery-item-wrap:hover .gallery-item,.fc:hover .fp{transform:scale(1.08)}
-  }
-  :is(.file-card,.grp-card:not(.open),.act-card,.pl-choice:enabled,.rb-card,.gallery-item-wrap,.fc):active{
-    transform:scale(.96);transition:transform .1s}
-}
-/* Scale and fade on transform, bounce on translate so both tracks compose.
-   cardEnter finishes last and owns the shared animationend cleanup. */
-@keyframes libraryEnter{
-  0%{opacity:0;transform:scale(.90)}
-  58%{opacity:1;transform:scale(1.022)}
-  80%{opacity:1;transform:scale(.993)}
-  100%{opacity:1;transform:none}
-}
+/* cardEnter also signals the shared grid listener to clear entry state. */
 @keyframes cardEnter{
-  0%  {translate:0 var(--entry-y)}
-  55% {translate:0 var(--entry-peak)}
-  75% {translate:0 var(--entry-settle)}
-  100%{translate:0 0}
+  from{translate:0 var(--entry-y)}
+  55%,100%{translate:0 0}
 }
-.scroll-entries>.card-enter.card-visible{
-  --entry-y:36px;--entry-peak:-5px;--entry-settle:2px;
-  transform-origin:center top;
-  animation:libraryEnter .54s cubic-bezier(.25,.65,.35,1) both,
-            cardEnter .6s cubic-bezier(.34,1.2,.64,1) both;
-}
-.scroll-entries>.card-visible.entry-scroll{
-  --entry-y:16px;--entry-peak:-3px;--entry-settle:1px;
-  animation-duration:.36s,.38s;
-}
-.scroll-entries>.card-visible.entry-above{
-  --entry-y:-16px;--entry-peak:3px;--entry-settle:-1px;
-  transform-origin:center bottom;
-}
-/* Home reveals from the entering edge. Keep cardEnter as the grid's
-   completion signal, with no overshoot or tilt. */
-@keyframes homeReveal{
-  from{opacity:0;clip-path:inset(var(--home-cut) round 14px);scale:.93}
+@keyframes libraryReveal{
+  from{opacity:0;clip-path:inset(var(--entry-cut) round 14px);scale:.93}
   65%{opacity:1}
   to{opacity:1;clip-path:inset(0 round 12px);scale:1}
 }
 @media(prefers-reduced-motion:no-preference){
-  :where(#results).scroll-entries>.card-enter.card-visible{
-    --home-cut:0 0 46% 0;
-    --entry-y:28px;--entry-peak:0px;--entry-settle:0px;
-    animation:homeReveal .58s cubic-bezier(.2,.72,.24,1) both,
+  .scroll-entries>.card-enter.card-visible{
+    --entry-cut:0 0 46% 0;
+    --entry-y:28px;transform-origin:center top;
+    animation:libraryReveal .58s cubic-bezier(.2,.72,.24,1) both,
               cardEnter .58s cubic-bezier(.25,.65,.4,1) both;
   }
-  :where(#results).scroll-entries>.card-enter.card-visible.entry-scroll{
+  .scroll-entries>.card-visible.entry-scroll{
     animation-duration:.46s;
   }
-  :where(#results).scroll-entries>.card-enter.card-visible.entry-above{
-    --home-cut:46% 0 0 0;--entry-y:-28px;
+  .scroll-entries>.card-visible.entry-above{
+    --entry-cut:46% 0 0 0;--entry-y:-28px;transform-origin:center bottom;
+  }
+}
+@media(prefers-reduced-motion:no-preference){
+  :is(.act-card,.pl-choice,.fc){position:relative}
+  :is(.file-card,.grp-card:not(.open),.fc,.act-card:not(.zoom-source),.pl-choice:enabled,.rb-card,.gallery-item-wrap){
+    transition:box-shadow .24s,border-color .2s,transform .16s;
+  }
+  :is(.fc-name,.grp-title,.act-name,.rb-name,.pl-choice-name){transition:translate .26s ease-out,color .2s}
+  :is(.fc-poster,.fp,.act-poster,.pl-cover img,.rb-thumb img,.gallery-item){transition:opacity .35s,transform .55s cubic-bezier(.2,.75,.25,1)}
+  :is(.file-card,.grp-card:not(.open),.fc,.act-card:not(.zoom-source),.pl-choice:enabled,.rb-card,.gallery-item-wrap):active{
+    transform:scale(.965);border-color:var(--accent);transition-duration:.09s;
+  }
+}
+@keyframes libraryGlint{
+  from{background-position:100% 0}
+  to{background-position:0 0}
+}
+@media(any-hover:hover) and (prefers-reduced-motion:no-preference){
+  :is(.file-card,.grp-card:not(.open),.fc,.act-card:not(.zoom-source),.pl-choice:enabled,.rb-card,.gallery-item-wrap):not(.sel):hover{
+    border-color:var(--accent);
+    box-shadow:0 10px 24px #0003,0 0 0 2px rgba(var(--accent-rgb),.35);
+  }
+  :is(.file-card,.grp-card:not(.open),.fc,.act-card:not(.zoom-source),.pl-choice:enabled,.rb-card,.gallery-item-wrap):hover::before{
+    content:"";position:absolute;inset:0;pointer-events:none;z-index:1;border-radius:inherit;
+    background:linear-gradient(110deg,transparent 32%,#fff4 48%,rgba(var(--accent-rgb),.13) 52%,transparent 68%) 100% 0 / 320% 100% no-repeat;
+    animation:libraryGlint .68s ease-out both;
+  }
+  :is(.file-card,.grp-card:not(.open),.fc,.act-card:not(.zoom-source),.pl-choice:enabled,.rb-card,.gallery-item-wrap):hover :is(.fc-poster,.fp,.act-poster,.pl-cover img,.rb-thumb img,.gallery-item){transform:scale(1.13)}
+  :is(.file-card,.grp-card:not(.open),.act-card:not(.zoom-source),.pl-choice:enabled,.rb-card):hover :is(.fc-name,.grp-title,.act-name,.rb-name,.pl-choice-name){
+    translate:5px 0;color:var(--brand-ink);
   }
 }
 /* Only keyboard focus should snap a card into place. Moving a pointer target
@@ -329,7 +319,8 @@ body .search-box .cdd-wrap:is(:active,:has(>button[aria-expanded="true"])),
 .search-box .search-wrap:not(:focus-within){
   box-shadow:inset 0 2px 4px rgba(0,0,0,.16),0 1px 0 rgba(255,255,255,.22);
 }
-#results :is(.file-card,.grp-card):not(.sel){border-radius:12px;box-shadow:none}
+#results :is(.file-card,.grp-card):not(.sel){border-radius:12px}
+#results :is(.file-card,.grp-card):not(.sel):not(:hover){box-shadow:none}
 #results :is(.fc-name,.grp-title){font-size:15px;font-weight:700;letter-spacing:-.015em}
 #results.mode-none .file-card:has(>.fc-text-info)>.fc-body{order:-1;padding:13px 13px 4px;flex:none}
 #results.mode-none .fc-text-info{padding:5px 13px 13px;margin:0}
@@ -339,36 +330,6 @@ body .search-box .cdd-wrap:is(:active,:has(>button[aria-expanded="true"])),
 #results.mode-none .grp-title-button:before{clip-path:polygon(0 22%,50% 65%,100% 22%,100% 51%,50% 94%,0 51%)}
 #results :is(.poster-box,.pb){background-color:var(--bg3)}
 .pagination .pg-btn:not(:disabled){min-height:40px;border-radius:8px}
-@media(prefers-reduced-motion:no-preference){
-  #results :is(.file-card,.grp-card:not(.open),.fc){
-    transition:box-shadow .24s,border-color .2s,transform .16s;
-  }
-  #results :is(.fc-name,.grp-title){transition:translate .26s ease-out,color .2s}
-  #results :is(.fc-poster,.fp){transition:opacity .35s,transform .55s cubic-bezier(.2,.75,.25,1)}
-  #results :is(.file-card,.grp-card:not(.open),.fc):active{
-    transform:scale(.965);border-color:var(--accent);transition-duration:.09s;
-  }
-}
-@keyframes homeGlint{
-  from{transform:translateX(-110%)}
-  to{transform:translateX(110%)}
-}
-@media(any-hover:hover) and (prefers-reduced-motion:no-preference){
-  #results :is(.file-card,.grp-card:not(.open),.fc):not(.sel):hover{
-    z-index:2;border-color:var(--accent);
-    box-shadow:0 10px 24px #0003,0 0 0 2px rgba(var(--accent-rgb),.35);
-  }
-  #results :is(.file-card,.grp-card:not(.open),.fc):hover:not(:active){transform:none}
-  #results :is(.file-card,.grp-card:not(.open),.fc):hover::before{
-    content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
-    background:linear-gradient(110deg,transparent 32%,#fff4 48%,rgba(var(--accent-rgb),.13) 52%,transparent 68%);
-    animation:homeGlint .68s ease-out both;
-  }
-  #results :is(.file-card,.grp-card:not(.open),.fc):hover :is(.fc-poster,.fp){transform:scale(1.13)}
-  #results :is(.file-card,.grp-card:not(.open)):hover :is(.fc-name,.grp-title){
-    translate:5px 0;color:var(--brand-ink);
-  }
-}
 '''
 
 MINI_SKIN = r'''
