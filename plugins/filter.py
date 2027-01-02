@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 BUTTONS = LRU(300)
 SRC_TO_SHORT = {"master": "mst", "primary": "pri", "cloud": "cld", "archive": "arc", "all": "all"}
-SHORT_TO_SRC = {short: source for source, short in SRC_TO_SHORT.items()}
+SHORT_TO_SRC = {"mst": "master", "pri": "primary", "cld": "cloud", "arc": "archive", "all": "all"}
 
 SPELL_SUGGESTIONS = LRU(300)
 
@@ -31,7 +31,7 @@ async def is_valid_search(message):
     if not any(c.isalnum() for c in message.text): return False
     return True
 
-async def start_auto_delete_timer(client, chat_id, message_id, delay: int | None = 300):
+async def start_auto_delete_timer(client, chat_id, message_id, delay=300):
     task_key = f"{chat_id}_{message_id}"
 
     previous = ACTIVE_DELETE_TASKS.pop(task_key, None)
@@ -55,7 +55,10 @@ async def start_auto_delete_timer(client, chat_id, message_id, delay: int | None
     task = asyncio.create_task(_delete_task())
     ACTIVE_DELETE_TASKS[task_key] = task
 
-def get_filter_ui(search, files, total, act_src, offset, chat_id, req_id, key, next_off, delay: int | None = 300):
+async def get_spell_suggestions(query, limit=5, collection_type="all"):
+    return await get_db_spell_suggestions(query, limit=limit, collection_type=collection_type)
+
+def get_filter_ui(search, files, total, act_src, offset, chat_id, req_id, key, next_off, delay=300):
     list_items = [
         f"📁 <a href='https://t.me/{temp.U_NAME}?start=file_{chat_id}_{f['_id']}'>[{get_size(f['file_size'])}] {html.escape(str(f['file_name']), quote=False)}</a>"
         for f in files
@@ -192,7 +195,7 @@ async def auto_filter(client, msg, collection_type="all", settings=None):
 
     if not files:
         if SPELL_CHECK and settings.get("spell_check", True):
-            suggestions = await get_db_spell_suggestions(search, limit=5, collection_type=collection_type)
+            suggestions = await get_spell_suggestions(search, limit=5, collection_type=collection_type)
             if suggestions:
                 try:
                     m = await msg.reply("🤔 Checking spelling...")

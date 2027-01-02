@@ -166,6 +166,7 @@ function initCatalog(prefix,limit,hasNext,defaultMode){
     const cancelInput=bindLiveSearch(input,el('clear'),()=>{
         cancel();pages.style.display='none';
     },()=>search());
+    window[profiles?'searchDirectory':'searchPosts']=()=>search();
 
     const menus=el('controls').querySelectorAll('.cdd-menu');
     function closeMenus(){

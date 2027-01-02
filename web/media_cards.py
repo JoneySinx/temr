@@ -77,20 +77,20 @@ function staggerCards(container,onReveal,cards){
             if(container._entryObserver!==obs)return;
             var seen=0;
             entries.forEach(function(entry){
-                var c=entry.target,root=entry.rootBounds;
+                var c=entry.target;
                 if(!entry.isIntersecting){
                     if(!visible.delete(c)||!c.classList.contains('card-visible'))return;
-                    // Ignore edge crossings caused by the entry animation. Use the
+                    // Ignore edge crossings caused by the bounce itself. Use the
                     // observer's snapshot, never a synchronous style/layout read.
-                    var rect=entry.boundingClientRect;
-                    var margin=28; // Match the maximum --entry-y offset.
+                    var rect=entry.boundingClientRect,root=entry.rootBounds;
+                    var margin=c.classList.contains('entry-scroll')?20:40;
                     if(!root||rect.bottom<root.top-margin||rect.top>root.bottom+margin)
                         resetCardEntry(c);
                     return;
                 }
                 if(visible.has(c))return;
                 visible.add(c);
-                // The entry animation can cross the viewport edge. Don't restart it mid-flight.
+                // The bounce itself can cross the viewport edge. Don't restart it mid-flight.
                 if(c.classList.contains('card-visible'))return;
                 if(initialBatch&&!c.classList.contains('card-enter'))return;
                 if(c.matches(':focus-within')){resetCardEntry(c);return;}
@@ -98,6 +98,7 @@ function staggerCards(container,onReveal,cards){
                 if(initialBatch){
                     c.style.animationDelay=Math.min(seen++,5)*32+'ms';
                 }else{
+                    var root=entry.rootBounds;
                     c.classList.add('entry-scroll');
                     if(root&&entry.boundingClientRect.top<=root.top)c.classList.add('entry-above');
                 }
@@ -132,7 +133,7 @@ function stopLibraryAnimation(container){
 function animateLibrary(container,seenKeys,switching=false){
     stopLibraryAnimation(container);
     container.classList.add('scroll-entries');
-    var cards=container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc,.act-card,.rb-card,.gallery-item-wrap,.pl-entry:not(.active))');
+    var cards=container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc,.act-card,.rb-card,.gallery-item-wrap,.sgm-item,.pl-entry:not(.active))');
     cards.forEach(function(card){
         resetCardEntry(card);
         if(!seenKeys||!seenKeys.has(card._playlistEntranceKey))card.classList.add('card-enter');
@@ -242,7 +243,7 @@ function renderMediaFile(f, mode, opts) {
         episode+mediaChip('res-chip',f.res), sc, text);
     var playlist = (opts.playlist || (!mini && window.PLAYLIST_ADMIN)) && !text ? '<button type="button" class="btn-edit playlist-thumb-add" aria-label="Add video to playlist" title="Add to playlist" onclick="openPlaylistPicker(this,event)">＋ Playlist</button>' : '';
     if (mini) {
-        const visual = text ? '<div class="ti">'+badges+'</div>' :
+        var visual = text ? '<div class="ti">'+badges+'</div>' :
             '<div class="pb" id="pb-'+fid+'"><img data-thumb-url="'+mediaEscape(f.tg_thumb || '')+'" data-col="'+sc+'" class="fp" decoding="async" onload="miniThumbLoaded(this)" onerror="miniThumbFailed(this)">'+badges+(playlist?'<button type="button" class="mini-playlist-trigger" aria-label="Show video options" aria-expanded="false" onclick="toggleMiniPlaylistMenu(this,event)"></button><div class="mini-playlist-actions">'+playlist+'</div>':'')+'</div>';
         return '<div class="fc" data-fid="'+fid+'" onclick="miniPlayFile(this)">'+visual+'<div class="fb"><div class="fn">'+name+'</div></div></div>';
     }
@@ -256,9 +257,14 @@ function renderMediaFile(f, mode, opts) {
             return '<div class="admin-row">'+row+'</div>';
         }).join('');
         showGroupBtn=playlist='';
+    }else if(!text&&showGroupBtn&&actions.indexOf('<!--row-->')>=0){
+        actions=actions.split('<!--row-->').map(function(r){return '<div class="admin-row">'+r.split('__SG__').join(showGroupBtn)+'</div>';}).join('');
+        showGroupBtn='';
+    }else{
+        actions=actions.split('<!--row-->').join('').split('__SG__').join('');
     }
     if(playlist) actions += '<div class="admin-row">'+playlist+'</div>';
-    const visual = text ? '<div class="fc-text-info">'+badges+showGroupBtn+'</div>'+(opts.admin?'<div class="text-admin-row">'+actions+'</div>':'') :
+    var visual = text ? '<div class="fc-text-info">'+badges+showGroupBtn+'</div>'+(opts.admin?'<div class="text-admin-row">'+actions+'</div>':'') :
         '<div class="poster-box"><img src="'+mediaEscape(f.tg_thumb || '')+'" class="fc-poster" onerror="handleThumbError(this)" loading="lazy" decoding="async">'+badges+trigger+showGroupBtn+((opts.admin||playlist)?'<div class="poster-admin">'+actions+'</div>':'')+'</div>';
     var control = opts.admin && text ? ' role="button" tabindex="0" aria-label="Show file editing options" aria-expanded="false" onclick="textFileClick(this,event)" onkeydown="textFileKey(this,event)"' : '';
     return '<div class="file-card'+(opts.selected?' sel':'')+(control?' text-file-trigger':'')+'" data-fid="'+fid+'"'+control+'>'+visual+'<div class="fc-body"><button type="button" class="fc-name" onclick="'+opts.play+'">'+name+'</button></div></div>';

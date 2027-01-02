@@ -21,7 +21,7 @@ from database.ia_filterdb import (
 from utils import get_size, get_duration_str
 from web.grouping import duration_seconds
 from web.web_assets import (
-    DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, admin_json,
+    DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE,
     build_page,
     fast_json,
     get_auth,
@@ -703,7 +703,7 @@ async def _failed_copies(sources, ids):
         return await recycle_db.FILE_COLLECTIONS[source].find(query).to_list(length=len(ids))
 
     copies = {}
-    for name, docs in zip(sources, await asyncio.gather(*(read(s) for s in sources)), strict=True):
+    for name, docs in zip(sources, await asyncio.gather(*(read(s) for s in sources))):
         for doc in docs:
             copies.setdefault(doc["_id"], {})[name] = doc
     return copies
@@ -846,7 +846,7 @@ async def _active_list(req, *, view):
                 size = get_size(doc.get('file_size') or 0)
             except (TypeError, ValueError):
                 size = ''
-            item: dict = {'id': fid, 'file_name': str(doc.get('file_name') or 'Untitled file'),
+            item = {'id': fid, 'file_name': str(doc.get('file_name') or 'Untitled file'),
                     'collection': source, 'file_size': size, 'revision': _failure_revision(copies) if view == 'failed' else _active_revision(doc),
                     'group_id': str(doc.get('group_id') or ''),
                     'thumb': file_thumbnail(doc, source)}
@@ -1088,6 +1088,20 @@ async def api_recycle_select_all(req):
                              headers={'Cache-Control': 'no-store'})
 
 
+async def _admin_payload(req):
+    role, _ = await get_auth(req)
+    if role != 'admin':
+        return None, web.json_response({'error': 'Core Admin Authorization Required!'},
+                                 status=403, dumps=fast_json)
+    try:
+        data = await req.json()
+    except Exception:
+        return None, web.json_response({'error': 'Invalid request.'}, status=400, dumps=fast_json)
+    if not isinstance(data, dict):
+        return None, web.json_response({'error': 'Invalid request.'}, status=400, dumps=fast_json)
+    return data, None
+
+
 async def _preview_stream(ref):
     from web.search_api import TelegramConnecting, _tunnel_stream, logger as search_logger
 
@@ -1109,8 +1123,10 @@ async def _preview_stream(ref):
 
 
 @recycle_routes.post('/api/recycle/active-stream')
-@admin_json(get_auth)
-async def api_recycle_active_stream(data):
+async def api_recycle_active_stream(req):
+    data, error = await _admin_payload(req)
+    if error is not None:
+        return error
     fid, source = data.get('id'), data.get('collection')
     if (not isinstance(fid, str) or not fid.strip() or len(fid) > 512
             or source not in ('master', 'primary', 'cloud', 'archive')):
@@ -1128,8 +1144,10 @@ async def api_recycle_active_stream(data):
 
 
 @recycle_routes.post('/api/recycle/stream')
-@admin_json(get_auth)
-async def api_recycle_stream(data):
+async def api_recycle_stream(req):
+    data, error = await _admin_payload(req)
+    if error is not None:
+        return error
     original = await get_recycle_original(str(data.get('id') or ''))
     if not isinstance(original, dict) or not original:
         return web.json_response({'error': 'This item is no longer in the Recycle Bin.'},
@@ -1138,8 +1156,10 @@ async def api_recycle_stream(data):
 
 
 @recycle_routes.post('/api/recycle/restore')
-@admin_json(get_auth)
-async def api_recycle_restore(data):
+async def api_recycle_restore(req):
+    data, error = await _admin_payload(req)
+    if error is not None:
+        return error
     replace = data.get('replace', False)
     revision = data.get('revision')
     if not isinstance(replace, bool) or (replace and (not isinstance(revision, str) or len(revision) != 64)):
@@ -1173,8 +1193,10 @@ async def api_recycle_restore(data):
 
 
 @recycle_routes.post('/api/recycle/purge')
-@admin_json(get_auth)
-async def api_recycle_purge(data):
+async def api_recycle_purge(req):
+    data, error = await _admin_payload(req)
+    if error is not None:
+        return error
     bulk = data.get('bulk', False)
     if not isinstance(bulk, bool):
         return web.json_response({'error': 'Invalid deletion mode.'}, status=400, dumps=fast_json)

@@ -215,7 +215,6 @@ async def update_playlist(oid, data):
         if doc['version'] != data['version']:
             return _json({'error': 'Playlist changed. Reload and try again.'}, 409)
         ids = list(doc.get('file_ids') or [])
-        change: dict
         action = data.get('action')
         if action == 'add':
             fid = data.get('file_id')

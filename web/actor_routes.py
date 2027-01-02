@@ -103,7 +103,7 @@ def _parse_profile_links(labels, urls):
     if len(labels) != len(urls):
         raise ValueError("Each link must have a matching name and URL.")
     links = []
-    for label, raw in zip(labels, urls, strict=True):
+    for label, raw in zip(labels, urls):
         if not isinstance(label, str) or not isinstance(raw, str):
             raise ValueError("Invalid link fields.")
         label, raw = label.strip(), raw.strip()
@@ -473,7 +473,7 @@ function backToActors(e){{
 }}
 var hideSelFab=true;
 var actorGalleryUrls={gallery_json_payload},actorLightboxIdx=-1;
-var actCurPage=1,actOffset=0,actNextOffset="",actOffHist=[],actPageGroups={{}},actCol="all",actGF="all",actMovieReqId=0,actRequest=null,actVideosLoaded=false;
+var actCurPage=1,actOffset=0,actNextOffset="",actOffHist=[],actPageGroups={{}},actLimit={MAX_WEB_RESULTS},actCol="all",actGF="all",actMovieReqId=0,actRequest=null,actVideosLoaded=false;
 var actMode=MediaView.media("{DEFAULT_MEDIA_MODE}");
 var pMode=actMode;
 document.addEventListener('DOMContentLoaded',function(){{isAdminView=(document.getElementById('editCombinedModal')!==null);}});

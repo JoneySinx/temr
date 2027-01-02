@@ -6,7 +6,7 @@ import re
 import time
 from zoneinfo import ZoneInfo
 from datetime import datetime
-from pyrogram import Client, enums
+from pyrogram import enums
 
 from info import TIME_ZONE
 from database.users_chats_db import db
@@ -14,14 +14,13 @@ from database.users_chats_db import db
 logger = logging.getLogger(__name__)
 
 class temp(object):
-    START_TIME: float = 0
+    START_TIME = 0
     BANNED_USERS, BANNED_CHATS = set(), set()
-    BOT: Client | None = None
-    U_NAME: str | None = None
-    BOT_READY: bool = False
-    CANCEL: bool = False
-    SEND_ALL_ENABLED: bool = True
-    SEARCH_MODE: str = "master"
+    BOT, U_NAME = None, None
+    BOT_READY = False
+    CANCEL = False
+    SEND_ALL_ENABLED = True
+    SEARCH_MODE = "master"
     PM_FILES = {}
     USER_SESSIONS = {}
     REG_PENDING = {}

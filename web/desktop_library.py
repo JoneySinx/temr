@@ -60,7 +60,7 @@ DESKTOP_CSS = r'''
 
   .search-box .cdd-wrap{flex:none;width:clamp(145px,14vw,180px)}
   .home-search-panel #cddColWrap{width:clamp(171px,15vw,198px)}
-  .home-search-panel #cddGfWrap:not(.filter-active){background-color:var(--bg3);color:var(--text);border-color:var(--border);--rim:rgba(0,0,0,.24)}
+  .home-search-panel #cddGfWrap:not(.filter-active){background:var(--bg3);color:var(--text);border-color:var(--border);box-shadow:none}
   .home-search-panel #cddGfWrap:not(.filter-active) :is(.cdd-kicker,.cdd-arrow){color:var(--muted)}
   .home-search-panel #cddGfWrap:not(.filter-active) .cdd-btn:focus-visible{outline-color:var(--accent)}
   .search-box .cdd-wrap .cdd-arrow{font-size:0;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}

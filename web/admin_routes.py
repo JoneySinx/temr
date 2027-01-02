@@ -8,6 +8,7 @@ from web.post_routes import post_routes
 from web.recycle_routes import recycle_routes
 from web.playlist_routes import playlist_routes
 
+admin_routes = web.RouteTableDef()
 
 def register_admin_components(app: web.Application):
     app.add_routes(login_routes)
@@ -18,3 +19,4 @@ def register_admin_components(app: web.Application):
     app.add_routes(post_routes)
     app.add_routes(recycle_routes)
     app.add_routes(playlist_routes)
+    app.add_routes(admin_routes)

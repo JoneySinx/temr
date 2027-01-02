@@ -29,7 +29,7 @@ logging.getLogger('aiohttp.server').setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 from aiohttp import web
-from media_queue import MediaQueue, flood_wait_seconds
+from media_queue import MediaQueue
 from pyrogram.raw.functions.messages import SendMedia, SendMultiMedia
 from pyrogram import Client, types, filters, StopPropagation
 from pyrogram.errors import (
@@ -107,7 +107,7 @@ async def process_expired_delete_tasks(bot):
             await bot.delete_messages(chat_id, message_id)
         except FloodWait as fw:
             logger.warning(f"auto_delete FloodWait {fw.value}s")
-            await asyncio.sleep(flood_wait_seconds(fw))
+            await asyncio.sleep(fw.value)
             break
         except Exception as tg_err:
             d_at = task.get("delete_at")
@@ -212,15 +212,12 @@ class Bot(Client):
         self.add_handler(MessageHandler(admin_message_guard), group=-2)
         self.add_handler(CallbackQueryHandler(admin_callback_guard), group=-2)
         self._use_mongo_session = use_mongo_session
-        self.shutdown_requested = asyncio.Event()
-        self.restart_requested = False
-        self._master_sync_task = None
         self._runner = None
         self._delete_task = None
         self._command_menu_task = None
 
     async def _start_web(self):
-        if self._runner is not None:
+        if getattr(self, "_runner", None):
             return
         temp.START_TIME = time.time()
         self._runner = web.AppRunner(web_app, access_log=None)
@@ -413,7 +410,7 @@ class Bot(Client):
             try:
                 await self.send_message(admin_id, startup_msg)
             except FloodWait as e:
-                await asyncio.sleep(flood_wait_seconds(e))
+                await asyncio.sleep(e.value)
                 try:
                     await self.send_message(admin_id, startup_msg)
                 except Exception:
@@ -444,28 +441,27 @@ class Bot(Client):
         logger.info("Initiating Graceful Shutdown Pipeline...")
         temp.BOT_READY = False
 
-        if self._runner is not None:
+        if getattr(self, '_runner', None):
             await self._runner.cleanup()
             self._runner = None
             logger.info("✅ Web App Runner Cleaned Up")
 
-        if self._master_sync_task is not None:
+        if getattr(self, "_master_sync_task", None):
             self._master_sync_task.cancel()
             await asyncio.gather(self._master_sync_task, return_exceptions=True)
             self._master_sync_task = None
         await stop_group_scan()
 
-        if self._command_menu_task is not None:
+        if getattr(self, '_command_menu_task', None):
             self._command_menu_task.cancel()
             try: await self._command_menu_task
             except asyncio.CancelledError: pass
             self._command_menu_task = None
 
-        if self._delete_task is not None:
+        if getattr(self, '_delete_task', None):
             self._delete_task.cancel()
             try: await self._delete_task
             except asyncio.CancelledError: pass
-            self._delete_task = None
             logger.info("✅ Auto-Delete Engine Flushed & Stopped")
 
         if getattr(self, "is_connected", False):
@@ -494,7 +490,7 @@ class Bot(Client):
                     raise
                 waits += 1
                 logger.warning("Index fetch paused for %ss at offset %s", exc.value, current)
-                for _ in range(flood_wait_seconds(exc) + 1):
+                for _ in range(int(exc.value) + 1):
                     if temp.CANCEL:
                         return
                     await asyncio.sleep(1)
@@ -509,6 +505,8 @@ class Bot(Client):
 
 async def main():
     bot = Bot()
+    bot.shutdown_requested = asyncio.Event()
+    bot.restart_requested = False
 
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

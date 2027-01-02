@@ -15,14 +15,12 @@ import unicodedata
 import weakref
 from difflib import SequenceMatcher
 from struct import pack
-from typing import TypedDict
 from bson.objectid import ObjectId
 from bson import BSON
 from pymongo import AsyncMongoClient, DeleteOne, InsertOne, ReturnDocument
 from pymongo.errors import DuplicateKeyError, BulkWriteError, OperationFailure
 from pyrogram.file_id import FileId
 from pyrogram.errors import FloodWait
-from media_queue import flood_wait_seconds
 from info import DATABASE_URL, DATABASE_NAME, USE_CAPTION_FILTER, DELETE_CHANNEL
 from shared_work import shared_read
 from utils import temp
@@ -493,7 +491,11 @@ async def apply_media_meta_update(col, file_id, media, current_type=None, probed
     return meta
 
 
-def _prepare_file_fields(media, probed=None):
+def _prepare_file_fields(media, probed=None, *, file_id=None):
+    file_id = file_id or unpack_new_file_id(media.file_id)
+    if not file_id:
+        return None, None, None
+
     f_name = re.sub(r"@\w+|(_|\-|\.|\+)", " ", str(getattr(media, "file_name", None) or "")).strip()
     caption = re.sub(r"@\w+|(_|\-|\.|\+)", " ", str(getattr(media, "caption", None) or "")).strip()
     file_type = media_true_type(media)
@@ -525,7 +527,7 @@ def _prepare_file_fields(media, probed=None):
     thumb = best_thumbnail_id(media)
     if thumb:
         fields["thumb_url"] = "TG_ID:" + thumb
-    return fields, caption if USE_CAPTION_FILTER else ""
+    return file_id, fields, (caption if (USE_CAPTION_FILTER and caption) else "")
 
 
 _recent_pages = LRU(16)
@@ -587,7 +589,7 @@ async def _index_probe(client, media):
             client, media.file_id, file_size=getattr(media, "file_size", None) or 0,
             file_name=name, head_mb=1, tail_mb=2), timeout=12)
     except FloodWait as exc:
-        _probe_resume_at = max(_probe_resume_at, time.monotonic() + flood_wait_seconds(exc) + 1)
+        _probe_resume_at = max(_probe_resume_at, time.monotonic() + exc.value + 1)
     except Exception:
         logger.debug("Index probe deferred to repair", exc_info=True)
     return None
@@ -659,7 +661,7 @@ async def save_files_batch(medias, collection_type="primary", *, client=None):
                 async with slots:
                     if time.monotonic() < deadline:
                         probe = await _index_probe(client, media)
-            fields, caption = _prepare_file_fields(media, probe)
+            _, fields, caption = _prepare_file_fields(media, probe, file_id=fid)
             if fid in legacy:
                 fields.pop(RESOLUTION_POLICY_FIELD)
             doc = {"_id": fid, **fields, "added_on": now}
@@ -1012,12 +1014,6 @@ async def ordered_search_page(sources, term, regex, offset, limit, *, plans=None
     return rows, ""
 
 
-class _SearchOptions(TypedDict):
-    lang: str | None
-    exclude_grouped: bool
-    grouped_only: bool
-
-
 async def get_search_results(query, max_results, offset=0, lang=None, collection_type="primary",
                              bypass_count=False, cached_counts=None, counts_out=None,
                              exclude_grouped=False, grouped_only=False):
@@ -1031,7 +1027,7 @@ async def get_search_results(query, max_results, offset=0, lang=None, collection
     combined = collection_type == "all"
     sources = (primary, cloud, archive) if combined else (FILE_COLLECTIONS.get(collection_type, primary),)
     actual = "All" if collection_type == "master" else collection_type.capitalize()
-    options = _SearchOptions(lang=lang, exclude_grouped=exclude_grouped, grouped_only=grouped_only)
+    options = dict(lang=lang, exclude_grouped=exclude_grouped, grouped_only=grouped_only)
     if bypass_count:
         rows, nxt = await ordered_search_page(sources, term, regex, offset, max_results, **options)
         total = offset + len(rows) + bool(nxt)
@@ -1054,7 +1050,7 @@ async def get_search_results(query, max_results, offset=0, lang=None, collection
             pages = await asyncio.gather(*(
                 _search(col, term, regex, 0, max_results, plans=plans, **options) for col in sources))
             counts = {}
-            for col, (page, count) in zip(sources, pages, strict=True):
+            for col, (page, count) in zip(sources, pages):
                 initial[col.name] = page
                 counts[col.name.lower()] = count
         found = [c.name for c in sources if counts[c.name.lower()]]
@@ -1198,7 +1194,7 @@ async def _find_db_spell_suggestions(query, limit, collection_type):
     for offset in range(0, len(candidates), 3):
         batch = candidates[offset:offset + 3]
         checks = await asyncio.gather(*(searchable(title) for title in batch))
-        verified.extend(title for title, ok in zip(batch, checks, strict=True) if ok)
+        verified.extend(title for title, ok in zip(batch, checks) if ok)
         if len(verified) >= limit:
             break
     return verified[:limit]
@@ -1310,8 +1306,7 @@ async def _send_permanent_delete_backup(doc):
     """Best-effort channel copy after the selected record was permanently removed."""
     if not DELETE_CHANNEL:
         return
-    bot = temp.BOT
-    if not bot:
+    if not getattr(temp, "BOT", None):
         logger.warning("Delete channel copy skipped for %s: Telegram is unavailable", doc.get('_id'))
         return
     file_ref = doc.get("file_ref")
@@ -1321,11 +1316,11 @@ async def _send_permanent_delete_backup(doc):
     caption = doc.get("caption") or doc.get("file_name") or ""
     for attempt in range(2):
         try:
-            await bot.send_cached_media(chat_id=DELETE_CHANNEL, file_id=file_ref, caption=caption)
+            await temp.BOT.send_cached_media(chat_id=DELETE_CHANNEL, file_id=file_ref, caption=caption)
             return
         except FloodWait as e:
             if attempt == 0:
-                await asyncio.sleep(flood_wait_seconds(e))
+                await asyncio.sleep(e.value)
             else:
                 logger.warning("Delete channel copy failed for %s: Telegram flood wait", doc.get('_id'))
         except Exception as e:
@@ -1743,7 +1738,7 @@ async def _restore_group_membership(snapshot, original, fid):
         if existing.get("instance_id") != token or fid in (existing.get("excluded") or []):
             await leave_ungrouped()
             return
-        add: dict = {"file_ids": fid}
+        add = {"file_ids": fid}
         if not any(item.get("id") == fid for item in (existing.get("files") or []) if isinstance(item, dict)):
             add["files"] = {"id": fid, "name": str(original.get("file_name") or "")}
         result = await groups.update_one({"_id": gid, "instance_id": token, "excluded": {"$ne": fid}},
@@ -1995,9 +1990,8 @@ async def _restore_claimed_item(item, claim, *, replace=False, revision=None):
                         restored.pop("master_hidden", None)
             progress = {'token': uuid.uuid4().hex, 'restored': restored,
                         'replacing': bool(current), 'previous': current}
-            master_collection = _master_col()
-            if current and source_col != 'master' and master_collection is not None and not restored.get('master_hidden'):
-                before = await master_collection.find_one({'_id': fid})
+            if current and source_col != 'master' and _master_col() is not None and not restored.get('master_hidden'):
+                before = await _master_col().find_one({'_id': fid})
                 after = dict(restored)
                 _preserve_admin_thumb(after, before)
                 after['sources'] = list(dict.fromkeys(((before or {}).get('sources') or []) + [source_col]))
@@ -2025,8 +2019,6 @@ async def _restore_claimed_item(item, claim, *, replace=False, revision=None):
                     raise
         else:
             # Group or visibility may legitimately have changed since insertion.
-            if current is None:
-                raise RuntimeError("Missing record for a resumed restore")
             restored = dict(current)
             restored.pop('_restore_pending', None)
 
@@ -2391,22 +2383,16 @@ async def find_phrase_files(phrase, limit=100):
         return []
     indexed = [word for word in words if word.casefold() not in _MONGO_ENGLISH_STOP_WORDS]
     pattern = "^" + "".join("(?=.*" + re.escape(word) + ")" for word in words)
-    q: dict = {"file_name": re.compile(pattern, re.I)}
+    q = {"file_name": re.compile(pattern, re.I)}
     if indexed:
         longest = max(indexed, key=len).replace('"', " ")
         q["$text"] = {"$search": f'"{longest}"'}
 
     async def one(col):
         try:
-            try:
-                docs = await col.find(q, FILE_PROJECTION).limit(limit).to_list(length=limit)
-            except (OperationFailure, NotImplementedError) as exc:
-                if "$text" not in q or not text_index_unavailable(exc):
-                    raise
-                # Keep the filename constraints and result limit if the text index is unavailable.
-                cursor = col.find({"file_name": q["file_name"]}, FILE_PROJECTION)
-                docs = await cursor.max_time_ms(3000).limit(limit).to_list(length=limit)
-            return _tag_docs(docs, col.name.lower())
+            docs = await col.find(q, FILE_PROJECTION).limit(limit).to_list(length=limit)
+            _tag_docs(docs, col.name.lower())
+            return docs
         except Exception as exc:
             logger.warning(f"find_phrase_files error ({col.name}): {exc}")
             return None
@@ -2414,12 +2400,9 @@ async def find_phrase_files(phrase, limit=100):
     results = await asyncio.gather(*(
         one(col) for col in (_master_cols_for_groups())
     ))
-    matches = []
-    for part in results:
-        if part is None:
-            raise RuntimeError("Could not search all file collections for group siblings")
-        matches.extend(part)
-    return matches
+    if any(part is None for part in results):
+        raise RuntimeError("Could not search all file collections for group siblings")
+    return [doc for part in results for doc in part]
 
 def encode_file_id(s: bytes) -> str:
     r, n = b"", 0
@@ -2433,8 +2416,6 @@ def encode_file_id(s: bytes) -> str:
 def unpack_new_file_id(new_file_id: str):
     try:
         decoded = FileId.decode(new_file_id)
-        if decoded is None:
-            return None
         return encode_file_id(pack("<iiqq", int(decoded.file_type), decoded.dc_id, decoded.media_id, decoded.access_hash))
     except Exception as e:
         logger.error(f"unpack_new_file_id error: {e}")

@@ -36,35 +36,18 @@ def visible_failures():
     return FAILED_QUERY
 
 
-def repair_record(doc, field=ERROR_FIELD):
-    """Older records can have a flag or plain text in place of the diagnostic."""
-    value = doc.get(field)
-    return value if isinstance(value, dict) else {}
-
-
-def _detail(record, stage, fallback):
-    reason = record.get("reason")
-    at = record.get("at")
-    return {
-        "stage": stage[:80],
-        "reason": reason[:500] if isinstance(reason, str) and reason.strip() else fallback,
-        "at": at if isinstance(at, (int, float)) and not isinstance(at, bool) else None,
-    }
-
-
 def failure_details(doc):
     """Only expose recorded, bounded diagnostics, never a Telegram reference or traceback."""
     details = []
     if doc.get(RESOLUTION_FAILURE_FIELD):
-        details.append(_detail(
-            repair_record(doc, PROBE_ERROR_FIELD), "Resolution",
-            "Video dimensions could not be verified. No further detail was recorded.",
-        ))
-    if ERROR_FIELD in doc or (not details and RETRY_FIELD in doc):
-        error = repair_record(doc)
-        stage = error.get("stage")
-        details.append(_detail(
-            error, stage if isinstance(stage, str) and stage.strip() else "Incomplete repair",
-            "The previous run failed or stopped before finishing. No reason was recorded.",
-        ))
+        probe = doc.get(PROBE_ERROR_FIELD) or {}
+        details.append({"stage": "Resolution", "reason": probe.get("reason") or
+                        "Video dimensions could not be verified. No further detail was recorded.",
+                        "at": probe.get("at")})
+    error = doc.get(ERROR_FIELD)
+    if error:
+        details.append({"stage": error["stage"], "reason": error["reason"], "at": error.get("at")})
+    if not details and RETRY_FIELD in doc:
+        details.append({"stage": "Incomplete repair", "reason":
+                        "The previous run failed or stopped before finishing. No reason was recorded.", "at": None})
     return details

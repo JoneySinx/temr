@@ -8,14 +8,6 @@ from pyrogram.errors import FloodWait
 _background = ContextVar("background_media", default=False)
 
 
-def flood_wait_seconds(error: FloodWait) -> int:
-    """Telegram may omit the wait value or send it as text."""
-    try:
-        return max(1, int(error.value or 0))
-    except ValueError:
-        return 1
-
-
 async def background_send(method, **kwargs):
     token = _background.set(True)
     try:
@@ -73,7 +65,7 @@ class MediaQueue:
             try:
                 result = await invoke()
             except FloodWait as exc:
-                wait = flood_wait_seconds(exc)
+                wait = max(1, exc.value or 1)
                 self.next_send = max(self.next_send, monotonic() + wait + 0.15)
                 self.interval = min(1.0, self.interval * 2)
                 self.chat_interval = min(4.0, self.chat_interval * 1.5)

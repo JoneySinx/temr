@@ -368,17 +368,13 @@ function inlinePlayerPaintSwitches(){
     box.textContent='';
     var data=inlinePlayerSwitches;
     if(!data||!data.group){box.hidden=true;return;}
-    var group=data.group, episodes=data.episodes||[], items=data.items||[];
-    var series=group.type==='series'&&episodes.length>0;
-    if(!series&&items.length<2){box.hidden=true;return;}
-    var banner=inlinePlayerBanner(group.name?'Choose a version · '+group.name:'Choose a version to play');
-    box.appendChild(banner);
-    var qSec=document.createElement('div');qSec.className='inline-player-switch-group';
-    if(series){
-        if(!inlinePlayerEpisode)inlinePlayerEpisode=data.current_episode||episodes[0].key;
-        var current=episodes.find(function(ep){return ep.key===inlinePlayerEpisode;})||episodes[0];
-        inlinePlayerEpisode=current.key;
-        items=current.items||[];
+    var group=data.group;
+    if(group.type==='series'&&data.episodes&&data.episodes.length){
+        var episodes=data.episodes, current=null, i;
+        if(!inlinePlayerEpisode){inlinePlayerEpisode=data.current_episode||episodes[0].key;}
+        for(i=0;i<episodes.length;i++){if(episodes[i].key===inlinePlayerEpisode){current=episodes[i];break;}}
+        if(!current){current=episodes[0];inlinePlayerEpisode=current.key;}
+        var banner=inlinePlayerBanner(group.name?'Choose a version · '+group.name:'Choose a version to play');
         var nextEpisode=episodes[episodes.indexOf(current)+1];
         if(nextEpisode&&nextEpisode.items&&nextEpisode.items.length){
             var nextButton=document.createElement('button');
@@ -389,24 +385,41 @@ function inlinePlayerPaintSwitches(){
             nextButton.onclick=function(){inlinePlayerPickEpisode(nextEpisode.key);};
             banner.appendChild(nextButton);
         }
+        box.appendChild(banner);
         var epSec=document.createElement('div');epSec.className='inline-player-switch-group';
         epSec.appendChild(inlinePlayerHead('Episodes',episodes.length+(group.truncated?' of '+group.episode_count:'')+' episodes'));
         var episodeRow=inlinePlayerRow('Episodes','episodes-row');
-        episodes.forEach(function(episode){
+        (function(){for(var j=0;j<episodes.length;j++){
+            var episode=episodes[j];
             inlinePlayerChip(episodeRow,episode.label,'',episode.key===inlinePlayerEpisode,episode.label,
-                function(){inlinePlayerPickEpisode(episode.key);},false);
-        });
+                (function(key){return function(){inlinePlayerPickEpisode(key);};})(episode.key),false);
+        }})();
         epSec.appendChild(episodeRow);box.appendChild(epSec);
+        var qSec=document.createElement('div');qSec.className='inline-player-switch-group';
         qSec.appendChild(inlinePlayerHead('Quality',current.label||''));
+        var qualityRow=inlinePlayerRow('Quality versions of this episode');
+        var items=current.items||[];
+        (function(){for(var k=0;k<items.length;k++){
+            var item=items[k];
+            inlinePlayerChip(qualityRow,item.label,inlinePlayerItemMeta(item),item.file_id===inlinePlayerFileId,item.name,
+                (function(target){return function(){switchInlinePlayer(target.file_id,target.name,false);};})(item),true);
+        }})();
+        qSec.appendChild(qualityRow);box.appendChild(qSec);
+    }else{
+        var items=data.items||[];
+        if(items.length<2){box.hidden=true;return;}
+        box.appendChild(inlinePlayerBanner(group.name?'Choose a version · '+group.name:'Choose a version to play'));
+        var qOnly=document.createElement('div');qOnly.className='inline-player-switch-group';
+        var row=inlinePlayerRow('Quality versions');
+        (function(){for(var j=0;j<items.length;j++){
+            var item=items[j];
+            inlinePlayerChip(row,item.label,inlinePlayerItemMeta(item),item.file_id===inlinePlayerFileId,item.name,
+                (function(target){return function(){switchInlinePlayer(target.file_id,target.name,false);};})(item),true);
+        }})();
+        qOnly.appendChild(row);box.appendChild(qOnly);
     }
-    var qualityRow=inlinePlayerRow(series?'Quality versions of this episode':'Quality versions');
-    items.forEach(function(item){
-        inlinePlayerChip(qualityRow,item.label,inlinePlayerItemMeta(item),item.file_id===inlinePlayerFileId,item.name,
-            function(){switchInlinePlayer(item.file_id,item.name,false);},true);
-    });
-    qSec.appendChild(qualityRow);box.appendChild(qSec);
     if(group.truncated){var note=document.createElement('div');note.className='inline-player-switch-note';
-        note.textContent=series?'Only the first '+episodes.length+' episodes are listed here.':'Only the first '+Math.min(items.length,300)+' files are listed here.';
+        note.textContent=group.type==='series'?'Only the first '+episodes.length+' episodes are listed here.':'Only the first '+Math.min(items.length,300)+' files are listed here.';
         box.appendChild(note);}
     var entering=box.hidden && box.closest('.inline-player-backdrop');
     box.hidden=false;
@@ -582,15 +595,13 @@ function bindPlayerSeek(video){
         zone.type='button';zone.className='ip-side';zone.style[dir<0?'left':'right']='0';
         zone.setAttribute('aria-label',(dir<0?'Back ':'Forward ')+skipSeconds+' seconds');
         zone.onclick=function(e){
-            const now=performance.now(), request=inlinePlayerRequest;
+            const now=performance.now();
             const repeat=side===dir&&now-last<(badge.hidden?310:600);
             if(!repeat)reset();
             side=dir;last=now;
             clearTimeout(timer);
             if(repeat||e.detail===0)jump(dir);
             else timer=setTimeout(()=>{
-                // A single tap may still be pending while closing or switching files.
-                if(request!==inlinePlayerRequest)return;
                 if(video.paused)video.play().catch(()=>{});
                 else video.pause();
             },310);

@@ -6,7 +6,6 @@ from web.desktop_library import DESKTOP_CSS
 import time
 import hashlib
 from contextvars import ContextVar
-from functools import wraps
 import html
 import ipaddress
 import orjson
@@ -26,25 +25,6 @@ def fast_json_response(data, status=200, headers=None):
     if len(body) >= 1024:
         res.enable_compression()
     return res
-
-
-def admin_json(authenticate, invalid_message="Invalid request."):
-    """Keep each route's authentication method and require an object as its JSON body."""
-    def decorate(handler):
-        @wraps(handler)
-        async def checked(req):
-            role, _ = await authenticate(req)
-            if role != "admin":
-                return fast_json_response({"error": "Core Admin Authorization Required!"}, status=403)
-            try:
-                data = await req.json()
-            except (ValueError, TypeError, LookupError):
-                data = None
-            if not isinstance(data, dict):
-                return fast_json_response({"error": invalid_message}, status=400)
-            return await handler(data)
-        return checked
-    return decorate
 
 
 _INTERNAL_PROXY_NETS = (
@@ -277,6 +257,13 @@ button:is(.btn-edit,.btn-del,.episode-edit):enabled:active{transform:scale(.97);
 .show-group-btn{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;padding:8px 14px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap}
 .file-card.group-peek .show-group-btn{display:block}
 .file-card.admin-active .show-group-btn{display:block;top:34%}
+.sgm-item{border:1px solid var(--border,rgba(255,255,255,.1));border-radius:14px;overflow:hidden;background:rgba(255,255,255,.03)}
+.sgm-item .file-card{border:0;border-radius:0;box-shadow:none;margin:0}
+.sgm-actions{display:flex;gap:8px;padding:8px 10px;border-top:1px solid rgba(255,255,255,.07)}
+.sgm-actions a{flex:1;text-align:center;padding:9px 10px;border-radius:10px;font-size:12px;font-weight:700;text-decoration:none;cursor:pointer;font-family:inherit}
+.sgm-watch{background:#2563eb;color:#fff}
+.sgm-dl{background:rgba(255,255,255,.12);color:var(--text,#e5e7eb)}
+.sgm-close{width:100%;padding:11px;border-radius:12px;border:1px solid var(--border,rgba(255,255,255,.2));background:transparent;color:var(--text,#e5e7eb);cursor:pointer;font-size:13px;font-weight:700;font-family:inherit;margin-top:12px}
 .sg-inline{grid-column:1/-1;width:100%;margin:8px 0}
 .fc-text-info>.show-group-btn{display:inline-flex;align-items:center;justify-content:center;position:static;transform:none;z-index:auto;min-height:34px;padding:6px 11px;border-radius:8px;font:inherit;font-size:12px;font-weight:700;box-shadow:none}
 .show-group-btn[aria-busy=true]{cursor:progress;opacity:.8}
@@ -433,9 +420,7 @@ function openSidebar(fromSwipe=false){
 }
 function toggleSidebar(){
     var sidebar=document.getElementById('sidebar');
-    if(!sidebar)return;
-    if(sidebar.classList.contains('open'))closeSidebar();
-    else openSidebar();
+    if(sidebar)sidebar.classList.contains('open')?closeSidebar():openSidebar();
 }
 function closeSidebar(){
     var sidebar=document.getElementById('sidebar'),button=document.getElementById('navEdge');
@@ -638,6 +623,7 @@ function posterTap(card,e){
 function sgWatch(fid){
     window.open('/setup_stream?file_id='+encodeURIComponent(fid||'')+'&mode=watch','_blank','noopener');
 }
+function sgEsc(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function sgThumbUrl(it){
     return '/api/thumb?file_id='+encodeURIComponent(it.file_id||'')+'&col='+encodeURIComponent(it.thumb_col||'master')+'&v='+encodeURIComponent(it.thumb_revision||'0');
 }
@@ -687,7 +673,7 @@ function sgBuildGroup(d){
         gid:String(g0.id||''),
         num:g0.num,episode_meta:g0.episode_meta||{},
         name:g0.name||'',
-        title:mediaEscape(g0.name||('Group '+(g0.num||g0.id||''))),
+        title:sgEsc(g0.name||('Group '+(g0.num||g0.id||''))),
         group_type:isSeries?'series':String(g0.type||'quality'),
         count:variants.length,
         episode_count:isSeries?(g0.episode_count||(d.episodes||[]).length||variants.length):null,
@@ -699,6 +685,31 @@ function sgBuildGroup(d){
         read_only_group:true,
         truncated:!!g0.truncated
     };
+}
+function sgRow(it,epLabel,group){
+    
+    var mode=(typeof pMode!=='undefined'&&pMode)?pMode:'tg';
+    var raw=String(it.file_id||'');
+    var f={
+        file_id:raw,
+        name:it.name||'Untitled',
+        size:it.size||'',
+        duration:it.duration||'',
+        res:it.label||it.res||'',
+        tg_thumb:sgThumbUrl(it),
+        raw_collection:it.thumb_col||'master',
+        gid:(group&&group.id)||'',
+        group_type:(group&&group.type)||'',
+        episode_label:epLabel||''
+    };
+    var card=(typeof renderMediaFile==='function')
+        ? renderMediaFile(f,mode,{nested:true,play:"sgWatch(this.closest('.file-card').dataset.fid)"})
+        : '<div style="padding:12px;font-size:13px;font-weight:600">'+sgEsc(f.name)+'</div>';
+    var fid=encodeURIComponent(raw);
+    return '<div class="sgm-item">'+card+'<div class="sgm-actions">'+
+        '<a class="sgm-watch" href="/setup_stream?file_id='+fid+'&mode=watch" target="_blank" rel="noopener">&#9654; Watch</a>'+
+        '<a class="sgm-dl" href="/setup_stream?file_id='+fid+'&mode=download">&#11015; Download</a>'+
+        '</div></div>';
 }
 var activeGroupPreview=null;
 function closeGroupPreview(restoreFocus){
@@ -746,15 +757,30 @@ async function toggleShowGroup(btn,fid){
         var panel=view.panel=document.createElement('div');
         panel.className='sg-inline';
         panel._closePreview=function(){closeGroupPreview(true);};
-        openGroups[g.key]=1;
-        panel.innerHTML=groupHtml(g);
+        if(typeof groupHtml==='function'&&typeof openGroups!=='undefined'&&typeof renderMediaFile==='function'){
+            openGroups[g.key]=1;
+            panel.innerHTML=groupHtml(g);
+        }else{
+            var rows=[];
+            if(d.episodes&&d.episodes.length){
+                d.episodes.forEach(function(ep){
+                    (ep.items||[]).forEach(function(it){rows.push(sgRow(it,ep.label||ep.custom||'',d.group));});
+                });
+            }else{
+                (d.items||[]).forEach(function(it){rows.push(sgRow(it,'',d.group));});
+            }
+            panel.innerHTML=rows.join('');
+            var cb=document.createElement('button');
+            cb.type='button';cb.className='sgm-close';cb.textContent='Close group';
+            cb.onclick=panel._closePreview;panel.prepend(cb);
+        }
         var focus=btn===document.activeElement;
         card.after(panel);
         card.style.display='none';
         btn.setAttribute('aria-expanded','true');
         btn.removeAttribute('aria-busy');
         animateLibrary(panel);
-        var head=panel.querySelector('.grp-open-title');
+        var head=panel.querySelector('.grp-open-title,.sgm-close');
         if(focus&&head)head.focus({preventScroll:true});
     }catch(err){
         if(activeGroupPreview!==view)return;

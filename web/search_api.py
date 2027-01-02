@@ -18,7 +18,6 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from functools import cache, wraps
 from pathlib import Path
-from typing import TypedDict
 from lru import LRU
 from aiohttp import web
 from media_queue import background_send
@@ -44,7 +43,7 @@ from shared_work import shared_read, shared_task
 from media_probe import probe_telegram_file, should_probe_media
 from database.users_chats_db import db
 from database import ia_filterdb as library_db
-from web.web_assets import admin_json, get_auth as web_get_auth, get_client_ip, fast_json, fast_json_response, DEFAULT_MEDIA_MODE
+from web.web_assets import get_auth as web_get_auth, get_client_ip, fast_json, fast_json_response, DEFAULT_MEDIA_MODE
 from web.media_cards import MEDIA_CARD_JS
 from web.media_urls import file_thumbnail, group_cover, thumbnail_version
 from web.playlist_picker import PLAYLIST_PICKER
@@ -282,7 +281,8 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                     )
                     await db.add_to_delete_queue(BIN_CHANNEL, msg.id, 5)
                     media = msg_media(msg) or getattr(msg, "video", None) or getattr(msg, "document", None)
-                    thumb_id = library_db.best_thumbnail_id(media)
+                    thumbs = getattr(media, "thumbs", None) or []
+                    thumb_id = library_db.best_thumbnail_id(media) or (thumbs[0].file_id if thumbs else None)
                     img_bytes = None
                     if thumb_id:
                         try:
@@ -868,7 +868,7 @@ def group_results(results, manual=None, blocked=None):
             out.extend(dict(item, gid="", group_num="", group_type="") for item in items)
             continue
         mg = manual.get(_row_id(items[0])) if bucket[0] == "saved" else None
-        plan = plans[bucket[1]] if not mg else {}
+        plan = plans[bucket[1]] if not mg else None
         gid = str(mg["_id"]) if mg else ""
         num = (mg.get("num") or gid) if mg else ""
         gtype = group_type(mg) if mg else plan["kind"]
@@ -924,7 +924,7 @@ def group_results(results, manual=None, blocked=None):
             title = _html.escape(raw_title)
             identity = (gtype, plan["key"], plan.get("seconds", 0), plan.get("episode", ""))
             key = f"{zlib.crc32(repr(identity).encode('utf-8')):08x}"
-        runtimes = [seconds for item in vlist if (seconds := duration_seconds(item))]
+        runtimes = [duration_seconds(item) for item in vlist if duration_seconds(item)]
         common_duration = Counter(runtimes).most_common(1)[0][0] if runtimes else 0
         out.append({
             "group": True,
@@ -979,14 +979,13 @@ async def _mark_files(ids, gid, expected_gid=None, suppress_auto=False, strict=F
     ids = [i for i in ids if i]
     if not ids:
         return
-    upd: dict
     if gid:
         upd = {"$set": {"group_id": str(gid)}, "$unset": {"group_auto_excluded": ""}}
     else:
         upd = {"$unset": {"group_id": ""}}
         if suppress_auto:
             upd["$set"] = {"group_auto_excluded": True}
-    flt: dict = {"_id": {"$in": ids}}
+    flt = {"_id": {"$in": ids}}
     if expected_gid is not None:
         if suppress_auto:
             flt["$or"] = [{"group_id": str(expected_gid)}, {"group_id": {"$exists": False}}]
@@ -1258,7 +1257,7 @@ async def _expand_groups(results_list, manual, mode, joins=None, siblings=True, 
         keys = sorted(targets)[:40]
         if keys:
             sibling_rows = await asyncio.gather(*[_siblings(key) for key in keys])
-            sib_of = dict(zip(keys, sibling_rows, strict=True))
+            sib_of = dict(zip(keys, sibling_rows))
             candidates = {}
             for docs in sibling_rows:
                 for doc in docs or []:
@@ -2557,10 +2556,10 @@ async def _next_group_num():
             if isinstance(n, int):
                 used.add(n)
             s = str(g.get("_id") or "")
-            if s.isdecimal():
+            if s.isdigit():
                 used.add(int(s))
         n = 1
-        while n in used:
+        while n in used and n < 1000000:
             n += 1
         try:
             await group_seq.update_one({"_id": "seq"}, {"$max": {"n": n}}, upsert=True)
@@ -2571,8 +2570,6 @@ async def _next_group_num():
         logger.warning(f"gap-filling group num failed: {e}")
         d = await group_seq.find_one_and_update(
             {"_id": "seq"}, {"$inc": {"n": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
-        if d is None:
-            raise RuntimeError("Group counter update returned no record") from e
         return int(d["n"])
 
 
@@ -2667,7 +2664,17 @@ async def _cleanup_deleted_copy(fid, deleted_col):
         await _group_cleanup(strict=True)
 
 
-_group_request = admin_json(get_user_role, "Invalid request body!")
+async def _admin_json(req):
+    role, _ = await get_user_role(req)
+    if role != "admin":
+        return None, web.json_response({"error": "Core Admin Authorization Required!"}, status=403, dumps=fast_json)
+    try:
+        data = await req.json()
+        if not isinstance(data, dict):
+            raise ValueError("Expected an object")
+        return data, None
+    except Exception:
+        return None, web.json_response({"error": "Invalid request body!"}, status=400, dumps=fast_json)
 
 
 def _quality_labels(group):
@@ -2735,39 +2742,21 @@ def _episode_updates(data, members):
     return updates
 
 
-class _ScanState(TypedDict):
-    running: bool
-    phase: str
-    scanned: int
-    total: int
-    created: int
-    added: int
-    skipped_big: int
-    skipped_keys: list[str]
-    fixed_marks: int
-    existing_groups: int
-    multi_buckets: int
-    error: str
-    started: float
-    finished: float
-
-
-SCAN_STATE: _ScanState | None = None
+SCAN_STATE = {"running": False}
 _SCAN_TASK = None
 
 
 def start_group_scan():
-    global _SCAN_TASK, SCAN_STATE
-    if SCAN_STATE and SCAN_STATE["running"]:
+    global _SCAN_TASK
+    if SCAN_STATE.get("running"):
         return None
-    state = _ScanState(running=True, phase="starting", scanned=0, total=0, created=0,
-                       added=0, skipped_big=0, skipped_keys=[], fixed_marks=0, existing_groups=0,
-                       multi_buckets=0, error="", started=time.time(), finished=0)
-    SCAN_STATE = state
+    SCAN_STATE.update(running=True, phase="starting", scanned=0, total=0, created=0,
+                      added=0, skipped_big=0, skipped_keys=[], fixed_marks=0, existing_groups=0,
+                      multi_buckets=0, error="", started=time.time(), finished=0)
     try:
-        task = asyncio.create_task(_scan_all_groups(state))
+        task = asyncio.create_task(_scan_all_groups())
     except BaseException:
-        state.update(running=False, phase="error", error="Could not start group scan", finished=time.time())
+        SCAN_STATE.update(running=False, phase="error", error="Could not start group scan", finished=time.time())
         raise
     _SCAN_TASK = task
 
@@ -2775,8 +2764,8 @@ def start_group_scan():
         global _SCAN_TASK
         if _SCAN_TASK is done:
             _SCAN_TASK = None
-            if state["running"]:
-                state.update(running=False, phase="cancelled", error="Scan stopped", finished=time.time())
+            if SCAN_STATE.get("running"):
+                SCAN_STATE.update(running=False, phase="cancelled", error="Scan stopped", finished=time.time())
 
     task.add_done_callback(completed)
     return task
@@ -2792,8 +2781,11 @@ async def stop_group_scan():
             pass
 
 
-async def _scan_all_groups(st: _ScanState):
-    st["phase"] = "Loading saved groups"
+async def _scan_all_groups():
+    st = SCAN_STATE
+    st.update(running=True, phase="Loading saved groups", scanned=0, total=0, created=0,
+              added=0, skipped_big=0, skipped_keys=[], fixed_marks=0, existing_groups=0,
+              multi_buckets=0, error="", started=time.time(), finished=0)
     try:
         existing = [group async for group in groups.find({})]
         st["existing_groups"] = len(existing)
@@ -3007,7 +2999,7 @@ async def api_group_scan_status(req):
     role, _ = await get_user_role(req)
     if role != "admin":
         return web.json_response({"error": "Core Admin Authorization Required!"}, status=403, dumps=fast_json)
-    return web.json_response(SCAN_STATE or {"running": False}, dumps=fast_json)
+    return web.json_response({k: v for k, v in SCAN_STATE.items()}, dumps=fast_json)
 
 
 @search_routes.get("/api/group/list")
@@ -3222,8 +3214,10 @@ def _group_cover_fields(data, members):
 
 @search_routes.post("/api/group/save")
 @_serialize_group_writes
-@_group_request
-async def api_group_save(data):
+async def api_group_save(req):
+    data, err = await _admin_json(req)
+    if err:
+        return err
     try:
         supplied = data.get("items", [])
         if not isinstance(supplied, list) or any(not isinstance(x, dict) for x in supplied):
@@ -3276,7 +3270,7 @@ async def api_group_save(data):
             saved_type = group_type(target)
             num, name = target.get("num") or gid, target.get("name", "")
             fresh = [(i, n) for i, n in items if i not in (target.get("file_ids") or [])]
-            add: dict = {"file_ids": {"$each": file_ids}}
+            add = {"file_ids": {"$each": file_ids}}
             if fresh:
                 add["files"] = {"$each": [{"id": i, "name": n} for i, n in fresh]}
             if auto_keys:
@@ -3351,8 +3345,10 @@ async def api_group_save(data):
 
 @search_routes.post("/api/group/update")
 @_serialize_group_writes
-@_group_request
-async def api_group_update(data):
+async def api_group_update(req):
+    data, err = await _admin_json(req)
+    if err:
+        return err
     try:
         gid = str(data.get("group_id") or "").strip()
         g = await groups.find_one({"_id": gid})
@@ -3395,7 +3391,7 @@ async def api_group_update(data):
                 return _target_changed_response()
             _invalidate_search_caches()
             return web.json_response({"success": True})
-        upd: dict = {"updated_at": int(time.time())}
+        upd = {"updated_at": int(time.time())}
         try:
             upd.update(_group_cover_fields(data, g.get("file_ids") or []))
         except ValueError as exc:
@@ -3464,8 +3460,10 @@ async def api_actor_suggest(req):
 
 @search_routes.post("/api/group/remove_file")
 @_serialize_group_writes
-@_group_request
-async def api_group_remove_file(data):
+async def api_group_remove_file(req):
+    data, err = await _admin_json(req)
+    if err:
+        return err
     try:
         gid = str(data.get("group_id") or "").strip()
         fid = str(data.get("file_id") or "").strip()
@@ -3495,8 +3493,10 @@ async def api_group_remove_file(data):
 
 
 @search_routes.post("/api/group/delete")
-@_group_request
-async def api_group_delete(data):
+async def api_group_delete(req):
+    data, err = await _admin_json(req)
+    if err:
+        return err
     try:
         gid = str(data.get("group_id") or "").strip()
         async with _AUTO_GROUP_LOCK:
@@ -3514,8 +3514,10 @@ async def api_group_delete(data):
 
 @search_routes.post("/api/group/merge")
 @_serialize_group_writes
-@_group_request
-async def api_group_merge(data):
+async def api_group_merge(req):
+    data, err = await _admin_json(req)
+    if err:
+        return err
     try:
         src_id = str(data.get("source") or "").strip()
         tgt_id = str(data.get("target") or "").strip().lstrip("#")
@@ -3539,7 +3541,7 @@ async def api_group_merge(data):
             add["auto_keys"] = {"$each": src["auto_keys"]}
         if src.get("excluded"):
             add["excluded"] = {"$each": src["excluded"]}
-        updates: dict = {"updated_at": int(time.time()), "scanned_at": 0}
+        updates = {"updated_at": int(time.time()), "scanned_at": 0}
         if src.get("quality_labels"):
             labels = {}
             for group in (tgt, src):
@@ -3622,7 +3624,7 @@ async def api_group_upload_thumb(req):
             new_id = msg.photo.file_id
 
         revision = uuid.uuid4().hex
-        fields: dict = {"thumb_url": f"TG_ID:{new_id}", "thumb_revision": revision}
+        fields = {"thumb_url": f"TG_ID:{new_id}", "thumb_revision": revision}
         cache_key = f"g:{gid}"
         if episode:
             meta = _episode_meta(group, episode)
