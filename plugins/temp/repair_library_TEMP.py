@@ -33,7 +33,8 @@ from web.utils.telegram import download_image
 logger = logging.getLogger(__name__)
 DELETE_BATCH = 100
 REPAIR_PAGE_SIZE = 500
-REPAIR_PAGE_ATTEMPTS = 3
+REPAIR_CURSOR_ATTEMPTS = 3
+REPAIR_DB_ATTEMPTS = 12
 _REPAIR_PROJECTION = {"_id": 1, "file_ref": 1, "file_id": 1, "file_name": 1,
                       "file_size": 1, "file_type": 1, "meta": 1,
                       "thumb_url": 1, "thumb_source": 1, "thumb_admin_set": 1,
@@ -458,6 +459,21 @@ async def _repair_file(client, collection, doc, run, pending, *, web_input=None)
                     await _flush_messages(client, pending, run)
 
 
+async def _fetch_repair_page(collection, query):
+    projection = {"_id": 1, RESOLUTION_POLICY_FIELD: 1, "thumb_url": 1,
+                  RETRY_FIELD: 1, ERROR_FIELD: 1,
+                  "quality_override": 1, "meta.resolution_probe_v": 1,
+                  "meta.mime": 1, "file_type": 1, "file_name": 1, RESOLUTION_FAILURE_FIELD: 1}
+    cursor = collection.find(query, projection).sort("_id", 1).limit(REPAIR_PAGE_SIZE)
+    try:
+        return await cursor.to_list(length=REPAIR_PAGE_SIZE)
+    finally:
+        try:
+            await cursor.close()
+        except Exception as exc:
+            logger.warning("Could not close repair cursor (%s)", type(exc).__name__)
+
+
 async def _read_repair_page(collection, phase_query, run, *, last_id=None, has_last=False, cross_type=False):
     """Read and close one bounded page before any slow Telegram processing."""
     if has_last:
@@ -469,28 +485,31 @@ async def _read_repair_page(collection, phase_query, run, *, last_id=None, has_l
         page_query = {"$and": [phase_query, seek]}
     else:
         page_query = phase_query
-    for attempt in range(REPAIR_PAGE_ATTEMPTS):
-        cursor = None
+    # Retry only the read. The caller advances last_id once the whole page
+    # arrives, before any claims, Telegram sends or database writes.
+    disconnects = expired = 0
+    while not run.stop.is_set():
         try:
-            projection = {"_id": 1, RESOLUTION_POLICY_FIELD: 1, "thumb_url": 1,
-                          RETRY_FIELD: 1, ERROR_FIELD: 1,
-                          "quality_override": 1, "meta.resolution_probe_v": 1,
-                          "meta.mime": 1, "file_type": 1, "file_name": 1, RESOLUTION_FAILURE_FIELD: 1}
-            cursor = collection.find(page_query, projection).sort("_id", 1).limit(REPAIR_PAGE_SIZE)
-            return await cursor.to_list(length=REPAIR_PAGE_SIZE)
-        except (CursorNotFound, AutoReconnect):
-            if attempt + 1 == REPAIR_PAGE_ATTEMPTS:
+            page = await _fetch_repair_page(collection, page_query)
+        except CursorNotFound:
+            expired += 1
+            if expired >= REPAIR_CURSOR_ATTEMPTS:
                 raise
-            logger.warning("Repair page read interrupted in %s; retrying", collection.name, exc_info=True)
-        finally:
-            if cursor is not None:
-                try:
-                    await cursor.close()
-                except Exception:
-                    logger.warning("Could not close repair page cursor", exc_info=True)
-        await _pause(run, min(2 ** attempt, 5))
-        if run.stop.is_set():
-            return []
+            await _pause(run, 2 ** (expired - 1))
+        except AutoReconnect as exc:
+            disconnects += 1
+            if disconnects >= REPAIR_DB_ATTEMPTS:
+                raise
+            if disconnects == 1:
+                logger.warning("Repair scan waiting for MongoDB (%s)", type(exc).__name__)
+                await _show(run, "⏳ Waiting for MongoDB. Retrying the current page automatically…")
+            await _pause(run, min(2 ** (disconnects - 1), 30))
+        else:
+            if disconnects and not run.stop.is_set():
+                logger.info("MongoDB reconnected, resuming library scan")
+                await _show(run, "🔄 MongoDB reconnected. Scanning the library…")
+            return page
+    return []
 
 
 async def _process_record(client, run, collection, fid, phase_query, pending, *, web_input=None):
@@ -597,8 +616,11 @@ async def run_repair(client, run):
     phase_query = _scope_query(run.scope, run.token)
     pending = []
     interrupted = False
+    db_unavailable = False
     try:
         files = await _pending_files(phase_query, run)
+        if run.stop.is_set():
+            return
         run.total = len(files)
         await _show(run, _summary(run, "🔄 Library repair running"))
         for fid, sources in files.items():
@@ -618,6 +640,9 @@ async def run_repair(client, run):
     except asyncio.CancelledError:
         interrupted = True
         raise
+    except AutoReconnect as exc:
+        db_unavailable = True
+        logger.warning("Library repair interrupted by MongoDB connection loss (%s)", type(exc).__name__)
     except Exception:
         interrupted = True
         run.errors += 1
@@ -625,6 +650,7 @@ async def run_repair(client, run):
     finally:
         await _flush_messages(client, pending, run)
         heading = ("🛑 Library repair cancelled" if run.stop.is_set() else
+                   "⚠️ MongoDB unavailable. Run /repair_library again after reconnecting." if db_unavailable else
                    "❌ Library repair interrupted" if interrupted else
                    "⚠️ Library repair finished with errors" if run.errors or run.cleanup_errors or run.probe_failed else
                    "✅ Library repair complete")

@@ -29,6 +29,7 @@ logging.getLogger('aiohttp.server').setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 from aiohttp import web
+from pymongo.errors import AutoReconnect
 from media_queue import MediaQueue, flood_wait_seconds
 from pyrogram.raw.functions.messages.send_media import SendMedia
 from pyrogram.raw.functions.messages.send_multi_media import SendMultiMedia
@@ -127,13 +128,22 @@ async def process_expired_delete_tasks(bot):
 
 
 async def auto_delete_worker(bot):
+    retry_delay = 0
     while True:
         try:
             await process_expired_delete_tasks(bot)
+        except AutoReconnect as exc:
+            if not retry_delay:
+                logger.warning("Auto-delete waiting for MongoDB (%s)", type(exc).__name__)
+            retry_delay = min(retry_delay * 2, 60) or 15
         except Exception as e:
             logger.error(f"Error in auto_delete_worker loop: {e}")
+        else:
+            if retry_delay:
+                logger.info("MongoDB reconnected, auto-delete resumed")
+                retry_delay = 0
 
-        await asyncio.sleep(15)
+        await asyncio.sleep(retry_delay or 15)
 
 # Space out indexing batches across consecutive jobs in this process. Telegram
 # does not publish a fixed limit, so this reduces load rather than guaranteeing

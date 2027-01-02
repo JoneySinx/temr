@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from pymongo.errors import OperationFailure
+from pymongo.errors import CursorNotFound, OperationFailure, ServerSelectionTimeoutError
 from pyrogram.errors import FloodWait
 from pyrogram.file_id import FileId, FileType
 
@@ -177,3 +177,64 @@ class MediaTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await asyncio.wait_for(second, 2), b"data")
             fetch_chunk.assert_awaited_once()
         self.assertNotIn((file_id, 0, 4), reader._chunk_reads)
+
+
+class MongoRecoveryTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.run_state = worker.RepairRun()
+        self.collection = Mock()
+        self.cursor = self.collection.find.return_value
+        self.cursor.sort.return_value = self.cursor.limit.return_value = self.cursor
+        self.cursor.close = AsyncMock()
+        self.cursor.to_list = AsyncMock(side_effect=ServerSelectionTimeoutError("no primary"))
+
+    async def test_resume_same_page_after_primary_returns(self):
+        self.cursor.to_list.side_effect = [
+            [{"_id": "a"}], *[ServerSelectionTimeoutError("no primary") for _ in range(4)],
+            [{"_id": "b"}], [], [],
+        ]
+        with (patch.object(worker, "FILE_COLLECTIONS", {"primary": self.collection}),
+              patch.object(worker, "_pause") as pause, patch.object(worker, "_show") as status):
+            files = await worker._pending_files({}, self.run_state)
+        self.assertEqual(files, {"a": ["primary"], "b": ["primary"]})
+        reads = [call.args[0] for call in self.collection.find.call_args_list]
+        self.assertEqual(reads[1]["$and"][-1], {"_id": {"$gt": "a"}})
+        self.assertEqual(reads[1:6], [reads[1]] * 5)
+        self.assertEqual(self.cursor.close.await_count, len(reads))
+        self.assertEqual([call.args[1] for call in pause.await_args_list], [1, 2, 4, 8])
+        self.assertEqual(status.await_count, 2)
+
+    async def test_cancel_while_waiting_for_primary(self):
+        with patch.object(worker, "_show", side_effect=lambda *_: self.run_state.stop.set()):
+            page = await worker._read_repair_page(self.collection, {}, self.run_state)
+        self.assertEqual(page, [])
+        self.cursor.to_list.assert_awaited_once()
+        self.cursor.close.assert_awaited_once()
+
+    async def test_outage_stops_scan_without_flagging_files(self):
+        with (patch.object(worker, "FILE_COLLECTIONS", {"primary": self.collection}),
+              patch.object(worker, "_pause") as pause, patch.object(worker, "_show") as status):
+            await worker.run_repair(AsyncMock(), self.run_state)
+        self.assertEqual(self.cursor.close.await_count, worker.REPAIR_DB_ATTEMPTS)
+        self.assertEqual(pause.await_count, worker.REPAIR_DB_ATTEMPTS - 1)
+        self.assertEqual(pause.await_args_list[-1].args[1], 30)
+        self.assertIn("MongoDB unavailable", status.await_args_list[-1].args[1])
+        self.assertEqual(self.run_state.errors, 0)
+        self.collection.find_one_and_update.assert_not_called()
+
+    async def test_expired_cursors_keep_short_retry_limit(self):
+        self.cursor.to_list.side_effect = CursorNotFound("expired")
+        with patch.object(worker, "_pause"), self.assertRaises(CursorNotFound):
+            await worker._read_repair_page(self.collection, {}, self.run_state)
+        self.assertEqual(self.cursor.close.await_count, 3)
+
+    async def test_auto_delete_resets_poll_delay_after_recovery(self):
+        with patch("asyncio.set_event_loop_policy"), patch("logging.basicConfig"):
+            import bot
+        results = [ServerSelectionTimeoutError("no primary") for _ in range(4)]
+        with (patch.object(bot, "process_expired_delete_tasks", side_effect=[*results, None]),
+              patch.object(bot.asyncio, "sleep", side_effect=[None] * 4 + [asyncio.CancelledError]) as sleep,
+              self.assertLogs(bot.logger, "INFO") as logs, self.assertRaises(asyncio.CancelledError)):
+            await bot.auto_delete_worker(None)
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [15, 30, 60, 60, 15])
+        self.assertEqual([entry.levelname for entry in logs.records], ["WARNING", "INFO"])
