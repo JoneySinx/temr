@@ -52,10 +52,10 @@ _raw_admins = environ.get("ADMINS", "")
 if not _raw_admins.strip():
     logger.error("❌ ADMINS environment variable missing")
     exit(1)
-_invalid_admins = [x for x in _raw_admins.split() if not x.isnumeric()]
+_invalid_admins = [x for x in _raw_admins.split() if not x.isdecimal()]
 if _invalid_admins:
     logger.warning("⚠️ Ignoring invalid non-numeric ADMINS token(s): %s", ", ".join(_invalid_admins))
-ADMINS = [int(x) for x in _raw_admins.split() if x.isnumeric()]
+ADMINS = [int(x) for x in _raw_admins.split() if x.isdecimal()]
 if not ADMINS:
     logger.error("❌ ADMINS has no valid numeric Telegram user IDs")
     exit(1)

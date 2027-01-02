@@ -102,7 +102,7 @@ class TGCustomYield:
                 raise
 
     @classmethod
-    def warm_media_session(cls, file_id_obj: FileId):
+    def warm_media_session(cls, file_id_obj: FileId | None):
         bot = getattr(temp, "BOT", None)
         if not bot or not isinstance(file_id_obj, FileId):
             return None

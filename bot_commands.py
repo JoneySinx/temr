@@ -7,6 +7,7 @@ import asyncio
 import logging
 
 from pyrogram.errors import FloodWait
+from media_queue import flood_wait_seconds
 from pyrogram.types import BotCommand
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,7 @@ async def sync_command_menu(client):
             logger.info("Telegram command menu updated (%s commands)", len(commands))
             return
         except FloodWait as exc:
-            delay = max(1, int(exc.value or 0))
+            delay = flood_wait_seconds(exc)
             logger.warning("Command menu rate-limited; retrying in %ss", delay)
         except Exception as exc:
             delay = min(30 * (2 ** min(attempts - 1, 4)), 300)

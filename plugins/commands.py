@@ -5,6 +5,7 @@ import secrets
 from time import monotonic, time as time_now
 from pyrogram import Client, filters, enums
 from pyrogram.errors import FloodWait
+from media_queue import flood_wait_seconds
 from pyrogram.types import LinkPreviewOptions, WebAppInfo
 from keyboards import ui_button, ui_keyboard
 
@@ -87,7 +88,7 @@ async def _send_group_media(client, target, media, **kwargs):
                     return None
                 message = await client.send_cached_media(target, media, **kwargs)
             except FloodWait as exc:
-                _group_send_not_before = max(_group_send_not_before, monotonic() + max(0, exc.value))
+                _group_send_not_before = max(_group_send_not_before, monotonic() + flood_wait_seconds(exc))
                 if attempt:
                     raise
             else:
